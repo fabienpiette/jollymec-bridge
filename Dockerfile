@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Cross-compiles on the build host for every target platform (no emulation).
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 ARG TARGETOS TARGETARCH TARGETVARIANT
 WORKDIR /src
 COPY go.mod go.sum ./
