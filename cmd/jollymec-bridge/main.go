@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -25,6 +26,7 @@ import (
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 
 	"github.com/fabienpiette/jollymec-bridge/internal/ha"
+	"github.com/fabienpiette/jollymec-bridge/internal/notify"
 	"github.com/fabienpiette/jollymec-bridge/internal/stove"
 )
 
@@ -34,6 +36,11 @@ type config struct {
 	lang                         stove.Language
 	poll                         time.Duration
 	eepromPerDay                 int
+
+	// Gotify notifications; off when gotifyURL is empty.
+	gotifyURL, gotifyToken string
+	notifyEvents           map[notify.Family]bool
+	unreachableAfter       time.Duration
 }
 
 func env(k, def string) string {
@@ -71,7 +78,35 @@ func loadConfig() (config, error) {
 		return c, fmt.Errorf("MODULE_ID must be the module's MAC address, 12 hex digits (e.g. 2c3ae8123456); " +
 			"if unsure, start with any value: the log shows the id of the module it rejects")
 	}
-	return c, nil
+	return c, loadNotifyConfig(&c)
+}
+
+func loadNotifyConfig(c *config) error {
+	c.gotifyURL, c.gotifyToken = os.Getenv("GOTIFY_URL"), os.Getenv("GOTIFY_TOKEN")
+	switch {
+	case c.gotifyURL == "" && c.gotifyToken == "":
+		return nil // notifications off
+	case c.gotifyURL == "":
+		return fmt.Errorf("GOTIFY_TOKEN is set but GOTIFY_URL is not")
+	case c.gotifyToken == "":
+		return fmt.Errorf("GOTIFY_URL is set but GOTIFY_TOKEN is not (a Gotify application token)")
+	}
+	u, err := url.Parse(c.gotifyURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("GOTIFY_URL must be an http(s) URL, e.g. http://gotify.lan:8083")
+	}
+	// The URL is logged and gets "/message" appended: it must carry no secret
+	// (Gotify's docs show ?token=…) and nothing after the path.
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.HasSuffix(c.gotifyURL, "?") {
+		return fmt.Errorf("GOTIFY_URL must be the server's base URL only (no credentials, ?token= or #); put the token in GOTIFY_TOKEN")
+	}
+	if c.notifyEvents, err = notify.ParseFamilies(os.Getenv("NOTIFY_EVENTS")); err != nil {
+		return fmt.Errorf("NOTIFY_EVENTS: %w", err)
+	}
+	if c.unreachableAfter, err = time.ParseDuration(env("NOTIFY_UNREACHABLE_AFTER", "5m")); err != nil || c.unreachableAfter < time.Minute {
+		return fmt.Errorf("NOTIFY_UNREACHABLE_AFTER must be a duration ≥ 1m")
+	}
+	return nil
 }
 
 // hub holds the latest state and fans commands into the active session.
@@ -101,6 +136,22 @@ func main() {
 	h := &hub{cmds: make(chan stove.Command, 8)}
 	id := cfg.moduleID
 
+	// --- Notifications (optional) -------------------------------------------
+	var notifier *notify.Service // nil: every call is a no-op
+	if cfg.gotifyURL != "" {
+		var events []string
+		for f := range cfg.notifyEvents {
+			events = append(events, string(f))
+		}
+		slog.Info("notifications enabled", "gotify", cfg.gotifyURL, "events", strings.Join(events, ","),
+			"unreachable_after", cfg.unreachableAfter)
+		det := notify.NewDetector(notify.DetectorConfig{DeviceName: cfg.deviceName, Lang: cfg.lang,
+			Enabled: cfg.notifyEvents, UnreachableAfter: cfg.unreachableAfter}, time.Now())
+		gotify := &notify.Gotify{URL: cfg.gotifyURL, Token: cfg.gotifyToken}
+		notifier = notify.NewService(det, notify.NewSender(gotify, 32, []time.Duration{2 * time.Second, 10 * time.Second, 30 * time.Second}))
+		go notifier.Run(ctx)
+	}
+
 	// --- MQTT -----------------------------------------------------------
 	publish := func(c mqtt.Client, topic string, retained bool, payload []byte) {
 		t := c.Publish(topic, 1, retained, payload)
@@ -119,6 +170,7 @@ func main() {
 		SetWill(ha.BridgeStatusTopic, "offline", 1, true)
 	opts.SetOnConnectHandler(func(c mqtt.Client) {
 		slog.Info("mqtt connected", "broker", cfg.mqttURL)
+		notifier.OnMQTT(true)
 		publish(c, ha.BridgeStatusTopic, true, []byte("online"))
 		for topic, payload := range ha.Discovery(id, cfg.deviceName, cfg.lang) {
 			publish(c, topic, true, payload)
@@ -141,7 +193,10 @@ func main() {
 			}
 		})
 	})
-	opts.SetConnectionLostHandler(func(_ mqtt.Client, err error) { slog.Warn("mqtt connection lost", "err", err) })
+	opts.SetConnectionLostHandler(func(_ mqtt.Client, err error) {
+		slog.Warn("mqtt connection lost", "err", err)
+		notifier.OnMQTT(false)
+	})
 	client := mqtt.NewClient(opts)
 	client.Connect() // retries in the background (SetConnectRetry)
 
@@ -150,6 +205,7 @@ func main() {
 		prev := h.last
 		h.last, h.lastSeen = &s, time.Now()
 		h.mu.Unlock()
+		notifier.OnState(s)
 		if prev == nil || prev.Code != s.Code || prev.Setpoint != s.Setpoint || prev.Power != s.Power {
 			slog.Info("stove", "state", s.Text, "code", s.Code, "room", s.RoomTemp, "setpoint", s.Setpoint, "power", s.Power)
 		}
@@ -194,6 +250,7 @@ func main() {
 		ModuleID: id, PollInterval: cfg.poll,
 		ReadTimeout: 10 * time.Second, WriteTimeout: 4 * time.Second, WriteRetries: 3,
 		EEPROMWritesPerDay: cfg.eepromPerDay, Budget: &stove.Budget{},
+		OnEvent: notifier.OnEvent, // nil-safe method value; never blocks the session
 	}
 	var cancelSession context.CancelFunc = func() {}
 	var sessions sync.WaitGroup
@@ -212,6 +269,7 @@ func main() {
 		slog.Info("module connected", "remote", conn.RemoteAddr().String())
 		cancelSession() // the module reconnected: drop the old session
 		sessions.Wait()
+		notifier.ResetBaseline() // the first reading of a new session is a baseline
 		sctx, cancel := context.WithCancel(ctx)
 		cancelSession = cancel
 		sessions.Go(func() {

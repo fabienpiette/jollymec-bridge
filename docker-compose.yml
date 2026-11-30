@@ -17,6 +17,11 @@ services:
       # POLL_INTERVAL: "15s"
       # EEPROM_WRITES_PER_DAY: "20"
       TZ: "Europe/Paris"                     # the EEPROM write budget resets at local midnight
+      # Optional Gotify notifications (see README.md, "Notifications"):
+      # GOTIFY_URL: "http://gotify.lan:8083"
+      # GOTIFY_TOKEN: ${GOTIFY_TOKEN}          # a Gotify application token
+      # NOTIFY_EVENTS: "unreachable,fault,command,lifecycle"
+      # NOTIFY_UNREACHABLE_AFTER: "5m"
     read_only: true
     security_opt:
       - no-new-privileges:true

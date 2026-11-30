@@ -92,6 +92,22 @@ const (
 	phaseUnknown
 )
 
+// Well-known state codes.
+const (
+	CodeOff     = 0
+	CodeRunning = 7
+)
+
+// IsIgnition reports whether code is one of the ignition steps (1–6).
+func IsIgnition(code int) bool { return code >= 1 && code <= 6 }
+
+// IsKnownCode reports whether code is in the Botero 2 state table; other
+// codes are probably alarms.
+func IsKnownCode(code int) bool {
+	p, _ := phaseOf(code)
+	return p != phaseUnknown
+}
+
 func phaseOf(code int) (phase, Mode) {
 	switch {
 	case code == 0:
@@ -186,9 +202,25 @@ type Config struct {
 	WriteTimeout       time.Duration // wait for a write ACK before retrying
 	WriteRetries       int           // attempts per write
 	EEPROMWritesPerDay int           // budget for setpoint/power writes
+	// OnEvent, when set, is called from the session goroutine; it must not block.
+	OnEvent func(Event)
 	// Budget counts EEPROM writes; share one across sessions (the module
 	// reconnects) so the daily limit survives reconnections.
 	Budget *Budget
+}
+
+// EventKind identifies a session event worth reporting.
+type EventKind int
+
+const (
+	EventWriteGaveUp   EventKind = iota + 1 // a write was never acknowledged
+	EventBudgetReached                      // a write was dropped: daily EEPROM budget used up
+)
+
+// Event is reported through Config.OnEvent.
+type Event struct {
+	Kind EventKind
+	Cmd  string // Command.String()
 }
 
 // ErrUnknownModule is returned when a module with another id logs in.
@@ -228,6 +260,11 @@ func Serve(ctx context.Context, conn net.Conn, cfg Config, cmds <-chan Command, 
 	log := slog.With("remote", conn.RemoteAddr().String())
 	if cfg.Budget == nil {
 		cfg.Budget = &Budget{}
+	}
+	emit := func(e Event) {
+		if cfg.OnEvent != nil {
+			cfg.OnEvent(e)
+		}
 	}
 
 	done := make(chan struct{})
@@ -289,6 +326,7 @@ func Serve(ctx context.Context, conn net.Conn, cfg Config, cmds <-chan Command, 
 			}
 			if c.writesEEPROM() && !cfg.Budget.allow(cfg.EEPROMWritesPerDay, time.Now()) {
 				log.Warn("command dropped: daily EEPROM write budget reached", "cmd", c.String(), "budget", cfg.EEPROMWritesPerDay)
+				emit(Event{Kind: EventBudgetReached, Cmd: c.String()})
 				continue
 			}
 			log.Info("sending command", "cmd", c.String())
@@ -328,6 +366,9 @@ func Serve(ctx context.Context, conn net.Conn, cfg Config, cmds <-chan Command, 
 						err = send(pending)
 					} else {
 						log.Warn("request timed out", "write", pending.cmd != nil)
+						if pending.cmd != nil {
+							emit(Event{Kind: EventWriteGaveUp, Cmd: pending.cmd.String()})
+						}
 						pending = nil
 					}
 				}

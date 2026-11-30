@@ -292,3 +292,82 @@ func TestSessionEEPROMBudget(t *testing.T) {
 		t.Fatal("third EEPROM write exceeded the daily budget")
 	}
 }
+
+func TestCodeHelpers(t *testing.T) {
+	for c := 1; c <= 6; c++ {
+		if !IsIgnition(c) {
+			t.Errorf("IsIgnition(%d) = false", c)
+		}
+	}
+	for _, c := range []int{0, 7, 10} {
+		if IsIgnition(c) {
+			t.Errorf("IsIgnition(%d) = true", c)
+		}
+	}
+	for _, c := range []int{0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11} {
+		if !IsKnownCode(c) {
+			t.Errorf("IsKnownCode(%d) = false", c)
+		}
+	}
+	for _, c := range []int{8, 12, 42} {
+		if IsKnownCode(c) {
+			t.Errorf("IsKnownCode(%d) = true", c)
+		}
+	}
+	if CodeOff != 0 || CodeRunning != 7 {
+		t.Errorf("CodeOff=%d CodeRunning=%d", CodeOff, CodeRunning)
+	}
+}
+
+type eventSink struct {
+	mu     sync.Mutex
+	events []Event
+}
+
+func (s *eventSink) add(e Event) { s.mu.Lock(); s.events = append(s.events, e); s.mu.Unlock() }
+func (s *eventSink) all() []Event {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Event(nil), s.events...)
+}
+
+func readySession(t *testing.T, cfg Config) (*fakeModule, chan Command) {
+	t.Helper()
+	m, cmds, _, _, _ := startSession(t, cfg)
+	login(m, "2c3ae8123456")
+	m.waitFor("login accepted", isText("login accepted"))
+	m.waitFor("status request", isFrame(proto.CmdRead, nil))
+	m.send(proto.EncodeFrame(proto.CmdRead, fixture(t, "snapshot_standby.bin")))
+	return m, cmds
+}
+
+func TestOnEventWriteGaveUp(t *testing.T) {
+	es := &eventSink{}
+	cfg := testConfig()
+	cfg.WriteRetries, cfg.OnEvent = 2, es.add
+	m, cmds := readySession(t, cfg)
+	cmds <- SetSetpoint(20)
+	m.waitFor("write", isFrame(proto.CmdWriteEEPROM, []byte{0x6B, 40}))
+	m.waitFor("retry", isFrame(proto.CmdWriteEEPROM, []byte{0x6B, 40})) // never ACKed
+	time.Sleep(400 * time.Millisecond)
+	got := es.all()
+	if len(got) != 1 || got[0] != (Event{Kind: EventWriteGaveUp, Cmd: "setpoint(20)"}) {
+		t.Fatalf("events = %+v", got)
+	}
+}
+
+func TestOnEventBudgetReached(t *testing.T) {
+	es := &eventSink{}
+	cfg := testConfig()
+	cfg.EEPROMWritesPerDay, cfg.OnEvent = 1, es.add
+	m, cmds := readySession(t, cfg)
+	cmds <- SetPower(3)
+	m.waitFor("power write", isFrame(proto.CmdWriteEEPROM, []byte{0xD0, 3}))
+	m.send(proto.EncodeFrame(proto.CmdWriteEEPROM, nil))
+	cmds <- SetPower(4) // waits behind the post-ACK status read (300 ms timeout)
+	time.Sleep(700 * time.Millisecond)
+	got := es.all()
+	if len(got) != 1 || got[0] != (Event{Kind: EventBudgetReached, Cmd: "power(4)"}) {
+		t.Fatalf("events = %+v", got)
+	}
+}

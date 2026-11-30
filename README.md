@@ -109,6 +109,27 @@ first `stove state=…` line, and the device appears in Home Assistant
 | `EEPROM_WRITES_PER_DAY` | `20` | cap on setpoint and power changes per day, see below |
 | `LISTEN` | `:1857` | listen address for the module |
 | `TZ` | UTC | time zone; the EEPROM budget resets at local midnight |
+| `GOTIFY_URL`, `GOTIFY_TOKEN` | – | enable [notifications](#notifications-gotify): server URL and an application token |
+| `NOTIFY_EVENTS` | all four | comma list of `unreachable`, `fault`, `command`, `lifecycle` |
+| `NOTIFY_UNREACHABLE_AFTER` | `5m` | delay before "unreachable" alerts (minimum `1m`) |
+
+### Notifications (Gotify)
+
+Optional, and independent of Home Assistant: the bridge pushes alerts straight
+to a [Gotify](https://gotify.net) server, so you are warned even when Home
+Assistant or the MQTT broker is down. Create an application in Gotify and set
+`GOTIFY_URL` and `GOTIFY_TOKEN`; the token is sent in a header and never logged.
+
+| Event (`NOTIFY_EVENTS`) | When | Priority |
+|---|---|---|
+| `unreachable` | no reading from the stove for `NOTIFY_UNREACHABLE_AFTER` (also when the module never connects), or the MQTT broker lost that long; a "back" message when it recovers | 8, back 5 |
+| `fault` | ignition ended in Off without the stove lighting (failed ignition, or switched off by hand during ignition); a state code outside the known table, probably an alarm | 8 |
+| `command` | a command the stove never acknowledged; the daily EEPROM budget reached (once a day) | 5 |
+| `lifecycle` | the stove lit after a start from Off; the stove switched off. Relights after stand-by send nothing | 2 |
+
+Messages follow `STOVE_LANGUAGE` and start with `DEVICE_NAME`. Nothing is sent
+for the first reading after a start or a reconnection. A slow or unreachable
+Gotify never delays the stove: messages wait in a small queue and are retried.
 
 ## Good to know
 
