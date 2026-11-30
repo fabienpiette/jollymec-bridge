@@ -104,6 +104,10 @@ func TestLoadConfigGotify(t *testing.T) {
 		"bad scheme":        {map[string]string{"GOTIFY_URL": "ftp://g", "GOTIFY_TOKEN": "tok"}, "GOTIFY_URL"},
 		"too short delay":   {map[string]string{"GOTIFY_URL": "http://g", "GOTIFY_TOKEN": "tok", "NOTIFY_UNREACHABLE_AFTER": "30s"}, "NOTIFY_UNREACHABLE_AFTER"},
 		"unknown event":     {map[string]string{"GOTIFY_URL": "http://g", "GOTIFY_TOKEN": "tok", "NOTIFY_EVENTS": "nope"}, "nope"},
+		// The token goes in GOTIFY_TOKEN; a URL carrying it would be logged and break the path.
+		"token in url query": {map[string]string{"GOTIFY_URL": "http://g/message?token=secret", "GOTIFY_TOKEN": "tok"}, "GOTIFY_URL"},
+		"credentials in url": {map[string]string{"GOTIFY_URL": "http://user:secret@g", "GOTIFY_TOKEN": "tok"}, "GOTIFY_URL"},
+		"fragment in url":    {map[string]string{"GOTIFY_URL": "http://g/#x", "GOTIFY_TOKEN": "tok"}, "GOTIFY_URL"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			setEnv(t, with(c.env))

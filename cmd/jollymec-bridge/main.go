@@ -91,10 +91,15 @@ func loadNotifyConfig(c *config) error {
 	case c.gotifyToken == "":
 		return fmt.Errorf("GOTIFY_URL is set but GOTIFY_TOKEN is not (a Gotify application token)")
 	}
-	if u, err := url.Parse(c.gotifyURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	u, err := url.Parse(c.gotifyURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return fmt.Errorf("GOTIFY_URL must be an http(s) URL, e.g. http://gotify.lan:8083")
 	}
-	var err error
+	// The URL is logged and gets "/message" appended: it must carry no secret
+	// (Gotify's docs show ?token=…) and nothing after the path.
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.HasSuffix(c.gotifyURL, "?") {
+		return fmt.Errorf("GOTIFY_URL must be the server's base URL only (no credentials, ?token= or #); put the token in GOTIFY_TOKEN")
+	}
 	if c.notifyEvents, err = notify.ParseFamilies(os.Getenv("NOTIFY_EVENTS")); err != nil {
 		return fmt.Errorf("NOTIFY_EVENTS: %w", err)
 	}
