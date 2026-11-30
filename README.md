@@ -37,6 +37,12 @@ One device, found automatically through MQTT discovery:
 Entities become *unavailable* when the bridge is down or the stove has not
 answered for 4 poll intervals.
 
+A ready-made dashboard (built-in cards only: thermostat, power buttons, status,
+24 h and 7-day history) is in
+[`examples/home-assistant/dashboard.yaml`](examples/home-assistant/dashboard.yaml).
+Paste it into a new dashboard's raw configuration editor; its header lists the
+entity ids to use with French labels.
+
 ## Compatibility
 
 Tested on a **Jolly Mec Botero 2** with a WiFiMi module (firmware `00.22`).

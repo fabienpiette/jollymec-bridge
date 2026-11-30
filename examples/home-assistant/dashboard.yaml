@@ -1,0 +1,116 @@
+# Example Home Assistant dashboard for jollymec-bridge. Built-in cards only.
+#
+# Install: Settings → Dashboards → Add dashboard → "New dashboard from scratch",
+# open it, ⋮ → Edit dashboard → ⋮ → Raw configuration editor, paste this file.
+#
+# Entity ids below are the defaults (STOVE_LANGUAGE=en, DEVICE_NAME "Pellet stove").
+# With STOVE_LANGUAGE=fr and DEVICE_NAME "Poêle", replace them with:
+#   climate.pellet_stove                  → climate.poele
+#   number.pellet_stove_power             → number.poele_puissance
+#   sensor.pellet_stove_state             → sensor.poele_etat
+#   sensor.pellet_stove_state_code        → sensor.poele_code_d_etat
+#   sensor.pellet_stove_room_temperature  → sensor.poele_temperature_ambiante
+# Another DEVICE_NAME changes the "pellet_stove" prefix the same way.
+title: Pellet stove
+views:
+  - title: Stove
+    path: stove
+    icon: mdi:fireplace
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Control
+            icon: mdi:fireplace
+          - type: thermostat
+            entity: climate.pellet_stove
+            name: Stove
+            features:
+              - type: climate-hvac-modes
+                hvac_modes: ["off", heat]
+            grid_options:
+              columns: full
+          - type: tile
+            entity: number.pellet_stove_power
+            name: Power
+            icon: mdi:fire
+            features_position: bottom
+            features:
+              - type: numeric-input
+                style: buttons
+            grid_options:
+              columns: full
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Status
+            icon: mdi:information-outline
+          - type: tile
+            entity: sensor.pellet_stove_state
+            name: State
+            color: deep-orange
+            grid_options:
+              columns: full
+          - type: tile
+            entity: sensor.pellet_stove_room_temperature
+            name: Room
+            color: blue
+          - type: tile
+            entity: climate.pellet_stove
+            name: Setpoint
+            state_content: temperature
+            icon: mdi:thermometer-check
+            color: deep-orange
+          - type: markdown
+            grid_options:
+              columns: full
+            # Note: HA does not record identical MQTT readings, so last_changed
+            # is "since the state changed", not "last contact". Staleness shows
+            # up as "unavailable" (bridge watchdog).
+            content: >-
+              {% set s = states('sensor.pellet_stove_state') %}
+              {% if s in ['unavailable', 'unknown'] %}
+              ⚠️ **Stove unreachable.** Check the jollymec-bridge container and
+              that the stove's Wi-Fi module resolves wifi.jolly-mec.it to it.
+              {% else %}
+              **{{ s }}** for {{ relative_time(states.sensor.pellet_stove_state.last_changed) }}
+              · code {{ states('sensor.pellet_stove_state_code') }}
+              {% endif %}
+
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: History
+            icon: mdi:chart-line
+          # A climate entity's history shows room temperature, setpoint and
+          # heating periods on one chart.
+          - type: history-graph
+            title: Temperature and setpoint (24 h)
+            hours_to_show: 24
+            entities:
+              - entity: climate.pellet_stove
+            grid_options:
+              columns: full
+          # Timeline only: a numeric entity (power) would add a tall line chart.
+          - type: history-graph
+            title: Stove states (24 h)
+            hours_to_show: 24
+            entities:
+              - entity: sensor.pellet_stove_state
+                name: State
+            grid_options:
+              columns: full
+          - type: statistics-graph
+            title: Room temperature (7 days)
+            entities:
+              - sensor.pellet_stove_room_temperature
+            days_to_show: 7
+            period: hour
+            stat_types: [mean, min, max]
+            chart_type: line
+            grid_options:
+              columns: full
