@@ -1,0 +1,24 @@
+# Example deployment. The stove's WiFiMi module must resolve wifi.jolly-mec.it
+# to this host (see README.md, "Redirect the module").
+services:
+  jollymec-bridge:
+    image: ghcr.io/fabienpiette/jollymec-bridge:latest
+    container_name: jollymec-bridge
+    restart: unless-stopped
+    ports:
+      - "1857:1857/tcp"
+    environment:
+      MODULE_ID: "2c3ae8123456"              # your module's MAC, 12 hex digits
+      MQTT_URL: "tcp://homeassistant.local:1883"
+      MQTT_USER: ${MQTT_USER:?set MQTT_USER}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?set MQTT_PASSWORD}
+      STOVE_LANGUAGE: "en"                   # en | fr (labels of the entities and states)
+      # DEVICE_NAME: "Pellet stove"
+      # POLL_INTERVAL: "15s"
+      # EEPROM_WRITES_PER_DAY: "20"
+      TZ: "Europe/Paris"                     # the EEPROM write budget resets at local midnight
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    mem_limit: 64m

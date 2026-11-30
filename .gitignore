@@ -1,0 +1,5 @@
+/jollymec-bridge
+*.test
+*.out
+.env
+.remember/
