@@ -206,3 +206,36 @@ func TestMQTTNeverConnected(t *testing.T) {
 		t.Fatalf("got %+v", ms)
 	}
 }
+
+func TestAlarmIsNamed(t *testing.T) {
+	ms := feed(newDet(stove.French), 7, 12)
+	if len(ms) != 1 || ms[0].Priority != 8 || !strings.Contains(ms[0].Title, "Finit pellet") ||
+		!strings.Contains(ms[0].Body, "12") || strings.Contains(ms[0].Title, "inconnu") {
+		t.Fatalf("fr: %+v", ms)
+	}
+	ms = feed(newDet(stove.English), 7, 13)
+	if len(ms) != 1 || !strings.Contains(ms[0].Title, "Ignition failure") {
+		t.Fatalf("en: %+v", ms)
+	}
+	if ms := feed(newDet(stove.French, FamilyLifecycle), 7, 12); len(ms) != 0 {
+		t.Fatalf("alarm with fault disabled: %+v", ms)
+	}
+}
+
+// The real sequence of 2026-12-01 morning: ignition ran out of pellets (12),
+// then failed (13); reset on the display (0), refilled and relit (7).
+func TestMorningOfDecember1st(t *testing.T) {
+	ms := feed(newDet(stove.French), 0, 1, 2, 3, 5, 12, 13, 0, 1, 3, 5, 6, 7)
+	want := []string{"alarme Finit pellet", "alarme Manque allumage", "éteint", "allumé"}
+	if len(ms) != len(want) {
+		t.Fatalf("got %d messages %+v, want %v", len(ms), ms, want)
+	}
+	for i, w := range want {
+		if !strings.Contains(ms[i].Title, w) {
+			t.Errorf("message %d = %q, want it to contain %q", i, ms[i].Title, w)
+		}
+	}
+	if p := prios(ms); p[0] != 8 || p[1] != 8 || p[2] != 2 || p[3] != 2 {
+		t.Errorf("priorities %v, want [8 8 2 2]", p)
+	}
+}

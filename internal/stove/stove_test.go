@@ -43,14 +43,14 @@ func TestDecodeRealSnapshots(t *testing.T) {
 
 func TestStateText(t *testing.T) {
 	for code, want := range map[int]string{0: "Off", 1: "Ignition", 6: "Ignition", 7: "Running", 9: "Cleaning",
-		10: "Stand-by pending", 11: "Stand-by", 42: "Code 42"} {
+		10: "Stand-by pending", 11: "Stand-by", 12: "Out of pellets", 13: "Ignition failure", 42: "Code 42"} {
 		if got := StateText(code, English); got != want {
 			t.Errorf("en code %d: got %q want %q", code, got, want)
 		}
 	}
 	// French matches the Botero 2 display.
 	for code, want := range map[int]string{0: "Off", 1: "Allumage", 6: "Allumage", 7: "Travail", 9: "Nettoyage",
-		10: "Attente stand-by", 11: "Stand-by", 42: "Code 42"} {
+		10: "Attente stand-by", 11: "Stand-by", 12: "Finit pellet", 13: "Manque allumage", 42: "Code 42"} {
 		if got := StateText(code, French); got != want {
 			t.Errorf("fr code %d: got %q want %q", code, got, want)
 		}
@@ -304,12 +304,12 @@ func TestCodeHelpers(t *testing.T) {
 			t.Errorf("IsIgnition(%d) = true", c)
 		}
 	}
-	for _, c := range []int{0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11} {
+	for _, c := range []int{0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13} {
 		if !IsKnownCode(c) {
 			t.Errorf("IsKnownCode(%d) = false", c)
 		}
 	}
-	for _, c := range []int{8, 12, 42} {
+	for _, c := range []int{8, 14, 42} {
 		if IsKnownCode(c) {
 			t.Errorf("IsKnownCode(%d) = true", c)
 		}
@@ -369,5 +369,23 @@ func TestOnEventBudgetReached(t *testing.T) {
 	got := es.all()
 	if len(got) != 1 || got[0] != (Event{Kind: EventBudgetReached, Cmd: "power(4)"}) {
 		t.Fatalf("events = %+v", got)
+	}
+}
+
+// Seen on 2026-12-01: 12 = "Finit pellet", 13 = "Manque allumage" on the display.
+func TestAlarmCodes(t *testing.T) {
+	for _, c := range []int{12, 13} {
+		if !IsAlarm(c) {
+			t.Errorf("IsAlarm(%d) = false", c)
+		}
+		// on but not burning: HA shows heat/idle, and an "off" from HA still goes through
+		if _, mode := phaseOf(c); mode != ModeIdle {
+			t.Errorf("code %d: mode %q, want idle", c, mode)
+		}
+	}
+	for _, c := range []int{0, 7, 11, 42} {
+		if IsAlarm(c) {
+			t.Errorf("IsAlarm(%d) = true", c)
+		}
 	}
 }

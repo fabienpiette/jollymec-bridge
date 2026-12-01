@@ -89,6 +89,8 @@ const (
 	phaseCleaning
 	phaseStandbyPending
 	phaseStandby
+	phaseAlarmPellets  // 12, display "Finit pellet" (seen 2026-12-01)
+	phaseAlarmIgnition // 13, display "Manque allumage" (seen 2026-12-01)
 	phaseUnknown
 )
 
@@ -100,6 +102,13 @@ const (
 
 // IsIgnition reports whether code is one of the ignition steps (1–6).
 func IsIgnition(code int) bool { return code >= 1 && code <= 6 }
+
+// IsAlarm reports whether code is a known alarm (12 out of pellets,
+// 13 ignition failure).
+func IsAlarm(code int) bool {
+	p, _ := phaseOf(code)
+	return p == phaseAlarmPellets || p == phaseAlarmIgnition
+}
 
 // IsKnownCode reports whether code is in the Botero 2 state table; other
 // codes are probably alarms.
@@ -122,6 +131,12 @@ func phaseOf(code int) (phase, Mode) {
 		return phaseStandbyPending, ModeIdle
 	case code == 11:
 		return phaseStandby, ModeIdle
+	// Alarms: the stove is still "on" (not burning). Idle keeps HA's mode on
+	// heat, so an "off" from HA is sent rather than skipped.
+	case code == 12:
+		return phaseAlarmPellets, ModeIdle
+	case code == 13:
+		return phaseAlarmIgnition, ModeIdle
 	default:
 		return phaseUnknown, ModeHeating
 	}
@@ -129,9 +144,11 @@ func phaseOf(code int) (phase, Mode) {
 
 var labels = map[Language]map[phase]string{
 	English: {phaseOff: "Off", phaseIgnition: "Ignition", phaseRunning: "Running", phaseCleaning: "Cleaning",
-		phaseStandbyPending: "Stand-by pending", phaseStandby: "Stand-by"},
+		phaseStandbyPending: "Stand-by pending", phaseStandby: "Stand-by",
+		phaseAlarmPellets: "Out of pellets", phaseAlarmIgnition: "Ignition failure"},
 	French: {phaseOff: "Off", phaseIgnition: "Allumage", phaseRunning: "Travail", phaseCleaning: "Nettoyage",
-		phaseStandbyPending: "Attente stand-by", phaseStandby: "Stand-by"},
+		phaseStandbyPending: "Attente stand-by", phaseStandby: "Stand-by",
+		phaseAlarmPellets: "Finit pellet", phaseAlarmIgnition: "Manque allumage"},
 }
 
 // StateText is the label of a state code in the given language.
