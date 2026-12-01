@@ -62,20 +62,76 @@ Examples: `2323 a0 0000 f768`, `2323 a2 0002 6b22 9eeb`.
 
 ### State codes (RAM 0x21)
 
-| Code | Display (French) | Meaning |
-|---|---|---|
-| `0` | Off | switched off |
-| `1`–`6` | Allumage | ignition phases; the display shows the same label for all |
-| `7` | *(no state text)* | running ("Travail") |
-| `9` | – | cleaning, per JollyMecApi; not observed yet |
-| `10` | Attente stand-by | about to go to stand-by |
-| `11` | Stand-by | switched on, waiting (room above the setpoint) |
-| `12` | Finit pellet | **alarm**: out of pellets (seen during ignition, before `13`) |
-| `13` | Manque allumage | **alarm**: ignition failure; reset from the display returns to `0` |
+Phases from the state table of the Jolly Mec radio remote manual (SM116, §03.3),
+checked against the stove where noted.
 
-Observed on 2026-12-01: ignition `1→2→3→5`, then `12` (no pellets), then `13`
-(ignition failed), then `0` after a reset on the display. Whether an off
-command (`a1 [0xE8, 0xAA]`) also resets an alarm is not known yet.
+| Code | Display (French) | Meaning | Seen |
+|---|---|---|---|
+| `0` | Off | switched off | ✅ |
+| `1` | Allumage | initial ventilation before ignition | ✅ |
+| `2`–`3` | Allumage | igniter pre-heating and pellet pre-loading | ✅ |
+| `4`–`5` | Allumage | waiting for the flame; the fumes must reach a set temperature | ✅ |
+| `6` | Allumage | flame present: stabilisation | ✅ |
+| `7` | *(no state text)* | running ("Travail") | ✅ |
+| `8` | ? | running, periodic brazier cleaning | – |
+| `9` | ? | final cleaning: the shutdown phase, ends in `0` | – |
+| `10` | Attente stand-by | room above the setpoint: economy (ECO) before stand-by | ✅ |
+| `11` | Stand-by | switched on, waiting for the room to cool down | ✅ |
+| `12` | Finit pellet | **alarm** "No pellet" (AL06) | ✅ |
+| `13` | Manque allumage | **alarm** "Ignition failed" (AL05) | ✅ |
+
+Observed on 2026-12-01: ignition `1→2→3→5`, then `12`, then `13`, then `0`
+after a reset on the display. The manual explains the chain: an empty hopper
+also empties the auger, so the next start-up has too few pellets and fails.
+
+### Thermostat behaviour (Botero 2 manual §08.3)
+
+- The stove runs at the set power until the room exceeds the setpoint by
+  **0.5 °C**, then switches to ECO; it returns to work when the room falls
+  **1.0 °C** below the setpoint.
+- With STAND-BY enabled, it switches off (stand-by) when the room stays above
+  setpoint + *Delta OFF* for the *off delay*, and restarts at setpoint − 1 °C.
+- CHRONO (timer) and STAND-BY cannot be active at the same time.
+
+### Alarms (SM116 §05.1)
+
+The remote lists 15 alarms. Only AL05 and AL06 have been seen as state codes
+(13 and 12); which state codes the others produce, and where the alarm
+number itself sits in memory, is not known yet.
+
+| Alarm | Name | Cause |
+|---|---|---|
+| AL01 | Black out | power cut while running |
+| AL02 | Flue sensor | fumes probe reads over 300 °C (probe fault) |
+| AL03 | Hot smokes | fumes over 270 °C |
+| AL04 | Broken extractor fan | fumes extractor rpm not detected |
+| AL05 | Ignition failed | ignition delta not reached in the maximum start-up time |
+| AL06 | No pellet | fumes temperature fell below the work threshold while running |
+| AL07 | Thermal safety | safety thermostat tripped |
+| AL08 | Lack of depression | safety pressure switch tripped (flue blocked) |
+| AL09 | Draft minimum | combustion air flow out of range |
+| AL11 | Auger triac error | auger motor continuously powered |
+| AL12 | Encoder auger | auger revolutions not detected |
+| AL13 | Irregular flame | fumes below the flame delta during stabilisation |
+| AL14 | Safety pellet | pellet safety probe tripped |
+| AL15 | Safety board | control board over 60 °C |
+| AL17 | Room probe failure | room probe reading invalid |
+
+**Reset:** every alarm stops the stove. Per the manual, press the on/off key
+and wait for the final cleaning to end and *Off* to appear. The off command
+(`a1 [0xE8, 0xAA]`) writes the same on/off register, so it should reset an
+alarm remotely; this is not verified on a real alarm yet. Before restarting,
+the brazier must be emptied ("CLEAN BASKET"); after a *No pellet* alarm, run
+LOAD PELLET from the stove's menu to refill the auger first.
+
+### Technical data, Botero 2 8 kW (manual §06)
+
+| | |
+|---|---|
+| Pellet consumption | 0.62 kg/h at reduced output → 1.88 kg/h at nominal output (10 kW: 2.27) |
+| Hopper capacity | 18 kg |
+| Heat output | 2.9 kW reduced → 8.2 kW nominal |
+| Maintenance | "Ordinary Service" message every 100 h of operation; empty the hopper every 500–1000 kg |
 
 ## Commands (Botero 2)
 

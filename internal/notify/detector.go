@@ -135,7 +135,7 @@ func (d *Detector) OnState(s stove.State, now time.Time) []Message {
 	}
 	if stove.IsAlarm(c) {
 		out = append(out, d.msg(FamilyFault, prioAlert, fmt.Sprintf(tx.alarm, name, stove.StateText(c, d.cfg.Lang)),
-			fmt.Sprintf(tx.alarmBody, c))...)
+			strings.TrimSpace(fmt.Sprintf(tx.alarmBody, c)+" "+tx.alarmAdvice[c]))...)
 	} else if !stove.IsKnownCode(c) {
 		out = append(out, d.msg(FamilyFault, prioAlert, fmt.Sprintf(tx.unknown, name, c), fmt.Sprintf(tx.unknownBody, c))...)
 	}

@@ -30,7 +30,7 @@ One device, found automatically through MQTT discovery:
 |---|---|
 | Climate | on/off, setpoint 12–26 °C by 0.5 °C, room temperature, heating/idle |
 | Power (number) | power level 1–5 |
-| State (sensor) | Off, Ignition, Running, Stand-by pending, Stand-by, and the alarms Out of pellets, Ignition failure |
+| State (sensor) | Off, Ignition, Running, Running (cleaning), Shutting down, Stand-by pending, Stand-by, and the alarms Out of pellets, Ignition failure |
 | State code (sensor, diagnostic) | raw state code |
 | Room temperature (sensor) | °C, with long-term statistics |
 
@@ -123,7 +123,7 @@ Assistant or the MQTT broker is down. Create an application in Gotify and set
 | Event (`NOTIFY_EVENTS`) | When | Priority |
 |---|---|---|
 | `unreachable` | no reading from the stove for `NOTIFY_UNREACHABLE_AFTER` (also when the module never connects), or the MQTT broker lost that long; a "back" message when it recovers | 8, back 5 |
-| `fault` | an alarm: out of pellets (code 12) or ignition failure (13), named in the message; ignition ended in Off without the stove lighting; a state code outside the known table, probably another alarm | 8 |
+| `fault` | an alarm: out of pellets (code 12) or ignition failure (13), named in the message with what to do; ignition ended in Off without the stove lighting; a state code outside the known table, probably another alarm | 8 |
 | `command` | a command the stove never acknowledged; the daily EEPROM budget reached (once a day) | 5 |
 | `lifecycle` | the stove lit after a start from Off; the stove switched off. Relights after stand-by send nothing | 2 |
 
