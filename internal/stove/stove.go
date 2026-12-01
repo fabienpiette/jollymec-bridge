@@ -86,7 +86,8 @@ const (
 	phaseOff phase = iota
 	phaseIgnition
 	phaseRunning
-	phaseCleaning
+	phaseRunningCleaning // 8: periodic brazier cleaning while running
+	phaseFinalCleaning   // 9: shutdown phase, ends in Off
 	phaseStandbyPending
 	phaseStandby
 	phaseAlarmPellets  // 12, display "Finit pellet" (seen 2026-12-01)
@@ -125,8 +126,12 @@ func phaseOf(code int) (phase, Mode) {
 		return phaseIgnition, ModeHeating
 	case code == 7:
 		return phaseRunning, ModeHeating
+	// SM116 state table: "7-8 Firebox functioning and cleaning", "9 Final
+	// cleaning: displayed during the shut-down phase".
+	case code == 8:
+		return phaseRunningCleaning, ModeHeating
 	case code == 9:
-		return phaseCleaning, ModeHeating
+		return phaseFinalCleaning, ModeOff
 	case code == 10:
 		return phaseStandbyPending, ModeIdle
 	case code == 11:
@@ -143,10 +148,10 @@ func phaseOf(code int) (phase, Mode) {
 }
 
 var labels = map[Language]map[phase]string{
-	English: {phaseOff: "Off", phaseIgnition: "Ignition", phaseRunning: "Running", phaseCleaning: "Cleaning",
+	English: {phaseOff: "Off", phaseIgnition: "Ignition", phaseRunning: "Running", phaseRunningCleaning: "Running (cleaning)", phaseFinalCleaning: "Shutting down",
 		phaseStandbyPending: "Stand-by pending", phaseStandby: "Stand-by",
 		phaseAlarmPellets: "Out of pellets", phaseAlarmIgnition: "Ignition failure"},
-	French: {phaseOff: "Off", phaseIgnition: "Allumage", phaseRunning: "Travail", phaseCleaning: "Nettoyage",
+	French: {phaseOff: "Off", phaseIgnition: "Allumage", phaseRunning: "Travail", phaseRunningCleaning: "Travail (nettoyage)", phaseFinalCleaning: "Nettoyage final",
 		phaseStandbyPending: "Attente stand-by", phaseStandby: "Stand-by",
 		phaseAlarmPellets: "Finit pellet", phaseAlarmIgnition: "Manque allumage"},
 }

@@ -42,14 +42,14 @@ func TestDecodeRealSnapshots(t *testing.T) {
 }
 
 func TestStateText(t *testing.T) {
-	for code, want := range map[int]string{0: "Off", 1: "Ignition", 6: "Ignition", 7: "Running", 9: "Cleaning",
+	for code, want := range map[int]string{0: "Off", 1: "Ignition", 6: "Ignition", 7: "Running", 8: "Running (cleaning)", 9: "Shutting down",
 		10: "Stand-by pending", 11: "Stand-by", 12: "Out of pellets", 13: "Ignition failure", 42: "Code 42"} {
 		if got := StateText(code, English); got != want {
 			t.Errorf("en code %d: got %q want %q", code, got, want)
 		}
 	}
 	// French matches the Botero 2 display.
-	for code, want := range map[int]string{0: "Off", 1: "Allumage", 6: "Allumage", 7: "Travail", 9: "Nettoyage",
+	for code, want := range map[int]string{0: "Off", 1: "Allumage", 6: "Allumage", 7: "Travail", 8: "Travail (nettoyage)", 9: "Nettoyage final",
 		10: "Attente stand-by", 11: "Stand-by", 12: "Finit pellet", 13: "Manque allumage", 42: "Code 42"} {
 		if got := StateText(code, French); got != want {
 			t.Errorf("fr code %d: got %q want %q", code, got, want)
@@ -304,12 +304,12 @@ func TestCodeHelpers(t *testing.T) {
 			t.Errorf("IsIgnition(%d) = true", c)
 		}
 	}
-	for _, c := range []int{0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13} {
+	for _, c := range []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13} {
 		if !IsKnownCode(c) {
 			t.Errorf("IsKnownCode(%d) = false", c)
 		}
 	}
-	for _, c := range []int{8, 14, 42} {
+	for _, c := range []int{14, 15, 42} {
 		if IsKnownCode(c) {
 			t.Errorf("IsKnownCode(%d) = true", c)
 		}
@@ -387,5 +387,16 @@ func TestAlarmCodes(t *testing.T) {
 		if IsAlarm(c) {
 			t.Errorf("IsAlarm(%d) = true", c)
 		}
+	}
+}
+
+// SM116 (remote manual) state table: "7-8 Firebox functioning and cleaning",
+// "9 Final cleaning: displayed during the shut-down phase".
+func TestCleaningCodes(t *testing.T) {
+	if _, mode := phaseOf(8); mode != ModeHeating {
+		t.Errorf("code 8 (cleaning while running): mode %q, want heating", mode)
+	}
+	if _, mode := phaseOf(9); mode != ModeOff {
+		t.Errorf("code 9 (final cleaning, shutting down): mode %q, want off", mode)
 	}
 }

@@ -239,3 +239,31 @@ func TestMorningOfDecember1st(t *testing.T) {
 		t.Errorf("priorities %v, want [8 8 2 2]", p)
 	}
 }
+
+// Brazier cleaning during work (code 8) is routine: no alert, no lifecycle.
+func TestCleaningIsSilent(t *testing.T) {
+	if ms := feed(newDet(stove.French), 7, 8, 7, 8, 7); len(ms) != 0 {
+		t.Fatalf("got %+v", ms)
+	}
+}
+
+// Switching off goes through final cleaning (9): one "off", at Off.
+func TestShutdownThroughFinalCleaning(t *testing.T) {
+	ms := feed(newDet(stove.French), 7, 9, 9, 0)
+	if len(ms) != 1 || !strings.Contains(ms[0].Title, "éteint") {
+		t.Fatalf("got %+v", ms)
+	}
+}
+
+// Alarm messages say what to do (SM116 §05.1, Botero 2 manual §08.3).
+func TestAlarmAdvice(t *testing.T) {
+	ms := feed(newDet(stove.French), 7, 12)
+	if len(ms) != 1 || !strings.Contains(ms[0].Body, "LOAD PELLET") || !strings.Contains(ms[0].Body, "brasier") ||
+		!strings.Contains(ms[0].Body, "Off") {
+		t.Fatalf("12 fr: %+v", ms)
+	}
+	ms = feed(newDet(stove.English), 7, 13)
+	if len(ms) != 1 || !strings.Contains(ms[0].Body, "brazier") || !strings.Contains(ms[0].Body, "Off") {
+		t.Fatalf("13 en: %+v", ms)
+	}
+}
