@@ -6,13 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fabienpiette/jollymec-bridge/internal/pellets"
 	"github.com/fabienpiette/jollymec-bridge/internal/stove"
 )
 
 const id = "2c3ae8123456"
 
 func TestDiscoveryConfigs(t *testing.T) {
-	cfgs := Discovery(id, "Pellet stove", stove.English)
+	cfgs := Discovery(id, "Pellet stove", stove.English, 0)
 	want := map[string]bool{
 		"homeassistant/climate/jollymec_" + id + "/stove/config":     false,
 		"homeassistant/number/jollymec_" + id + "/power/config":      false,
@@ -74,7 +75,7 @@ func TestDefaultEntityIDs(t *testing.T) {
 			{"sensor", "room_temp"}:  "sensor.pellet_stove_room_temperature",
 		}},
 	} {
-		cfgs := Discovery(id, c.name, c.lang)
+		cfgs := Discovery(id, c.name, c.lang, 0)
 		for key, wantID := range c.want {
 			topic := fmt.Sprintf(prefix, key[0], key[1])
 			var m map[string]any
@@ -175,5 +176,79 @@ func TestStatePayloadAlarm(t *testing.T) {
 	_ = json.Unmarshal(StatePayload(stove.State{Code: 12, Mode: stove.ModeIdle}, stove.French), &m)
 	if m["text"] != "Finit pellet" || m["hvac_mode"] != "heat" || m["hvac_action"] != "idle" {
 		t.Fatalf("alarm payload %v", m)
+	}
+}
+
+func TestDiscoveryPellets(t *testing.T) {
+	topic := func(component, key string) string {
+		return "homeassistant/" + component + "/jollymec_" + id + "/" + key + "/config"
+	}
+	get := func(cfgs map[string][]byte, component, key string) map[string]any {
+		t.Helper()
+		b, ok := cfgs[topic(component, key)]
+		if !ok {
+			t.Fatalf("missing %s/%s", component, key)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	en := Discovery(id, "Pellet stove", stove.English, 18)
+	n := get(en, "number", "pellets")
+	if n["min"] != 0.0 || n["max"] != 18.0 || n["step"] != 0.5 || n["unit_of_measurement"] != "kg" ||
+		!strings.HasSuffix(n["command_topic"].(string), "/set/pellets") || n["state_topic"] != PelletsTopic(id) {
+		t.Errorf("pellets number %v", n)
+	}
+	get(en, "sensor", "hours_left")
+	get(en, "sensor", "service_hours")
+	if b := get(en, "button", "refill_full"); b["payload_press"] != "full" || !strings.HasSuffix(b["command_topic"].(string), "/set/pellets") {
+		t.Errorf("refill_full %v", b)
+	}
+	if b := get(en, "button", "refill_bag"); b["payload_press"] != "bag" {
+		t.Errorf("refill_bag %v", b)
+	}
+	if b := get(en, "button", "service_done"); b["payload_press"] != "done" || !strings.HasSuffix(b["command_topic"].(string), "/set/service") {
+		t.Errorf("service_done %v", b)
+	}
+
+	fr := Discovery(id, "Poêle", stove.French, 18)
+	if b := get(fr, "button", "refill_bag"); b["default_entity_id"] != "button.poele_1_sac" {
+		t.Errorf("fr bag id %v", b["default_entity_id"])
+	}
+	if n := get(fr, "number", "pellets"); n["default_entity_id"] != "number.poele_pellets_restants" {
+		t.Errorf("fr pellets id %v", n["default_entity_id"])
+	}
+
+	for tp := range Discovery(id, "Pellet stove", stove.English, 0) {
+		for _, key := range []string{"/pellets/", "/hours_left/", "/service_hours/", "/refill_", "/service_done/"} {
+			if strings.Contains(tp, key) {
+				t.Errorf("hopper 0 still creates %s", tp)
+			}
+		}
+	}
+}
+
+func TestParsePelletCommand(t *testing.T) {
+	for _, c := range []struct {
+		suffix, payload string
+		want            pellets.Action
+		ok, err         bool
+	}{
+		{"pellets", "full", pellets.Action{Kind: pellets.ActionFull}, true, false},
+		{"pellets", "bag", pellets.Action{Kind: pellets.ActionBag}, true, false},
+		{"pellets", "12.5", pellets.Action{Kind: pellets.ActionSet, Kg: 12.5}, true, false},
+		{"pellets", "-3", pellets.Action{}, true, true},
+		{"pellets", "40", pellets.Action{}, true, true},
+		{"pellets", "abc", pellets.Action{}, true, true},
+		{"service", "done", pellets.Action{Kind: pellets.ActionServiceDone}, true, false},
+		{"service", "x", pellets.Action{}, true, true},
+		{"mode", "heat", pellets.Action{}, false, false},
+	} {
+		a, ok, err := ParsePelletCommand(c.suffix, []byte(c.payload), 18)
+		if ok != c.ok || (err != nil) != c.err || (err == nil && a != c.want) {
+			t.Errorf("%s %q → %+v ok=%v err=%v", c.suffix, c.payload, a, ok, err)
+		}
 	}
 }

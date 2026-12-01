@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fabienpiette/jollymec-bridge/internal/pellets"
 	"github.com/fabienpiette/jollymec-bridge/internal/stove"
 )
 
@@ -45,6 +46,14 @@ func (v *Service) OnEvent(e stove.Event) {
 // OnMQTT records the broker connection state.
 func (v *Service) OnMQTT(connected bool) {
 	v.apply(func(d *Detector, now time.Time) []Message { return d.OnMQTT(connected, now) })
+}
+
+// OnPellets reports pellet-estimate alerts.
+func (v *Service) OnPellets(alerts []pellets.Alert, levelKg, hoursLeft *float64) {
+	if len(alerts) == 0 {
+		return
+	}
+	v.apply(func(d *Detector, now time.Time) []Message { return d.OnPellets(alerts, levelKg, hoursLeft, now) })
 }
 
 // ResetBaseline is called when a module (re)connects.

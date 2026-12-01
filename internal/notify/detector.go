@@ -2,9 +2,11 @@ package notify
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/fabienpiette/jollymec-bridge/internal/pellets"
 	"github.com/fabienpiette/jollymec-bridge/internal/stove"
 )
 
@@ -16,9 +18,10 @@ const (
 	FamilyFault       Family = "fault"
 	FamilyCommand     Family = "command"
 	FamilyLifecycle   Family = "lifecycle"
+	FamilyPellets     Family = "pellets" // pellet estimate low / nearly empty, service due
 )
 
-var allFamilies = []Family{FamilyUnreachable, FamilyFault, FamilyCommand, FamilyLifecycle}
+var allFamilies = []Family{FamilyUnreachable, FamilyFault, FamilyCommand, FamilyLifecycle, FamilyPellets}
 
 // Gotify priorities (0–10).
 const (
@@ -44,7 +47,7 @@ func ParseFamilies(s string) (map[Family]bool, error) {
 			known = known || f == k
 		}
 		if !known {
-			return nil, fmt.Errorf("unknown notification event %q (want unreachable, fault, command, lifecycle)", part)
+			return nil, fmt.Errorf("unknown notification event %q (want unreachable, fault, command, lifecycle, pellets)", part)
 		}
 		out[f] = true
 	}
@@ -192,4 +195,39 @@ func (d *Detector) Tick(now time.Time) []Message {
 
 func minutes(d time.Duration) string {
 	return fmt.Sprintf("%d min", int(d.Round(time.Minute)/time.Minute))
+}
+
+// OnPellets turns pellet-estimate alerts into messages. levelKg and hoursLeft
+// may be nil (unknown).
+func (d *Detector) OnPellets(alerts []pellets.Alert, levelKg, hoursLeft *float64, _ time.Time) []Message {
+	var out []Message
+	name, tx := d.cfg.DeviceName, d.tx
+	kg := d.number(levelKg)
+	for _, a := range alerts {
+		switch a {
+		case pellets.AlertLow:
+			left := ""
+			if hoursLeft != nil {
+				left = fmt.Sprintf(tx.hoursLeft, d.number(hoursLeft))
+			}
+			out = append(out, d.msg(FamilyPellets, prioCommand, fmt.Sprintf(tx.pelletsLow, name), fmt.Sprintf(tx.pelletsLowBody, kg, left))...)
+		case pellets.AlertCritical:
+			out = append(out, d.msg(FamilyPellets, prioAlert, fmt.Sprintf(tx.pelletsCritical, name), fmt.Sprintf(tx.pelletsCriticalBody, kg))...)
+		case pellets.AlertService:
+			out = append(out, d.msg(FamilyPellets, prioCommand, fmt.Sprintf(tx.service, name), tx.serviceBody)...)
+		}
+	}
+	return out
+}
+
+// number renders one decimal, with a decimal comma in French.
+func (d *Detector) number(v *float64) string {
+	if v == nil {
+		return "?"
+	}
+	s := strconv.FormatFloat(*v, 'f', 1, 64)
+	if d.cfg.Lang == stove.French {
+		s = strings.Replace(s, ".", ",", 1)
+	}
+	return s
 }

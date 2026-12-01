@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fabienpiette/jollymec-bridge/internal/pellets"
 	"github.com/fabienpiette/jollymec-bridge/internal/stove"
 )
 
@@ -14,6 +15,7 @@ func TestNilServiceIsNoop(t *testing.T) {
 	s.OnEvent(stove.Event{Kind: stove.EventWriteGaveUp})
 	s.OnMQTT(false)
 	s.ResetBaseline()
+	s.OnPellets([]pellets.Alert{pellets.AlertLow}, nil, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	done := make(chan struct{})

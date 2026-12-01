@@ -27,6 +27,7 @@ import (
 
 	"github.com/fabienpiette/jollymec-bridge/internal/ha"
 	"github.com/fabienpiette/jollymec-bridge/internal/notify"
+	"github.com/fabienpiette/jollymec-bridge/internal/pellets"
 	"github.com/fabienpiette/jollymec-bridge/internal/stove"
 )
 
@@ -41,6 +42,9 @@ type config struct {
 	gotifyURL, gotifyToken string
 	notifyEvents           map[notify.Family]bool
 	unreachableAfter       time.Duration
+
+	// Pellet estimate; off when pellets.HopperKg is 0.
+	pellets pellets.Config
 }
 
 func env(k, def string) string {
@@ -78,7 +82,42 @@ func loadConfig() (config, error) {
 		return c, fmt.Errorf("MODULE_ID must be the module's MAC address, 12 hex digits (e.g. 2c3ae8123456); " +
 			"if unsure, start with any value: the log shows the id of the module it rejects")
 	}
-	return c, loadNotifyConfig(&c)
+	if err := loadNotifyConfig(&c); err != nil {
+		return c, err
+	}
+	return c, loadPelletConfig(&c)
+}
+
+func loadPelletConfig(c *config) error {
+	num := func(key, def string) (float64, error) {
+		v, err := strconv.ParseFloat(env(key, def), 64)
+		if err != nil {
+			return 0, fmt.Errorf("%s must be a number", key)
+		}
+		return v, nil
+	}
+	hopper, err := num("PELLET_HOPPER_KG", "18")
+	if err != nil || hopper == 0 {
+		return err // 0: feature off, the other variables are not read
+	}
+	p := pellets.Config{HopperKg: hopper}
+	for _, f := range []struct {
+		key, def string
+		dst      *float64
+	}{
+		{"PELLET_BAG_KG", "15", &p.BagKg}, {"PELLET_KG_PER_HOUR_MIN", "0.62", &p.MinKgH},
+		{"PELLET_KG_PER_HOUR_MAX", "1.88", &p.MaxKgH}, {"PELLET_LOW_KG", "5", &p.LowKg},
+		{"PELLET_CRITICAL_KG", "2", &p.CriticalKg}, {"SERVICE_INTERVAL_HOURS", "100", &p.ServiceHours},
+	} {
+		if *f.dst, err = num(f.key, f.def); err != nil {
+			return err
+		}
+	}
+	if err := p.Validate(); err != nil {
+		return err
+	}
+	c.pellets = p
+	return nil
 }
 
 func loadNotifyConfig(c *config) error {
@@ -159,6 +198,21 @@ func main() {
 			slog.Warn("mqtt publish failed", "topic", topic, "err", t.Error())
 		}
 	}
+	var client mqtt.Client // set before Connect; read by the publishers below
+
+	// --- Pellet estimate (optional) ------------------------------------------
+	var pel *pelletHub // nil: disabled, every call is a no-op
+	if cfg.pellets.HopperKg > 0 {
+		pel = newPelletHub(cfg.pellets, func(b []byte) {
+			if client != nil && client.IsConnected() {
+				publish(client, ha.PelletsTopic(id), true, b)
+			}
+		}, notifier)
+		slog.Info("pellet estimate enabled", "hopper_kg", cfg.pellets.HopperKg,
+			"kg_per_hour", fmt.Sprintf("%g–%g", cfg.pellets.MinKgH, cfg.pellets.MaxKgH),
+			"low_kg", cfg.pellets.LowKg, "critical_kg", cfg.pellets.CriticalKg, "service_hours", cfg.pellets.ServiceHours)
+	}
+
 	opts := mqtt.NewClientOptions().
 		AddBroker(cfg.mqttURL).
 		SetClientID("jollymec-bridge-"+id).
@@ -172,11 +226,25 @@ func main() {
 		slog.Info("mqtt connected", "broker", cfg.mqttURL)
 		notifier.OnMQTT(true)
 		publish(c, ha.BridgeStatusTopic, true, []byte("online"))
-		for topic, payload := range ha.Discovery(id, cfg.deviceName, cfg.lang) {
+		for topic, payload := range ha.Discovery(id, cfg.deviceName, cfg.lang, cfg.pellets.HopperKg) {
 			publish(c, topic, true, payload)
+		}
+		if pel != nil {
+			// The retained message is the saved estimate (restored once) and
+			// then the bridge's own echo, which the tracker ignores.
+			c.Subscribe(ha.PelletsTopic(id), 1, func(_ mqtt.Client, m mqtt.Message) { pel.onRetained(m.Payload()) })
 		}
 		c.Subscribe(ha.CommandPrefix(id)+"#", 1, func(_ mqtt.Client, m mqtt.Message) {
 			suffix := strings.TrimPrefix(m.Topic(), ha.CommandPrefix(id))
+			if a, ok, err := ha.ParsePelletCommand(suffix, m.Payload(), cfg.pellets.HopperKg); ok {
+				if err == nil {
+					err = pel.onAction(a)
+				}
+				if err != nil {
+					slog.Warn("pellet command rejected", "topic", m.Topic(), "payload", string(m.Payload()), "err", err)
+				}
+				return
+			}
 			last, _ := h.snapshot()
 			cmd, err := ha.CommandFor(suffix, m.Payload(), last)
 			switch {
@@ -197,7 +265,7 @@ func main() {
 		slog.Warn("mqtt connection lost", "err", err)
 		notifier.OnMQTT(false)
 	})
-	client := mqtt.NewClient(opts)
+	client = mqtt.NewClient(opts)
 	client.Connect() // retries in the background (SetConnectRetry)
 
 	onState := func(s stove.State) {
@@ -206,6 +274,7 @@ func main() {
 		h.last, h.lastSeen = &s, time.Now()
 		h.mu.Unlock()
 		notifier.OnState(s)
+		pel.onState(s)
 		if prev == nil || prev.Code != s.Code || prev.Setpoint != s.Setpoint || prev.Power != s.Power {
 			slog.Info("stove", "state", s.Text, "code", s.Code, "room", s.RoomTemp, "setpoint", s.Setpoint, "power", s.Power)
 		}

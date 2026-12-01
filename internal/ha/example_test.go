@@ -22,11 +22,11 @@ func TestExampleDashboardEntityIDs(t *testing.T) {
 		lang   stove.Language
 		re     *regexp.Regexp
 	}{
-		{"Pellet stove", stove.English, regexp.MustCompile(`\b(?:climate|number|sensor)\.pellet_stove\w*`)},
-		{"Poêle", stove.French, regexp.MustCompile(`\b(?:climate|number|sensor)\.poele\w*`)},
+		{"Pellet stove", stove.English, regexp.MustCompile(`\b(?:climate|number|sensor|button)\.pellet_stove\w*`)},
+		{"Poêle", stove.French, regexp.MustCompile(`\b(?:climate|number|sensor|button)\.poele\w*`)},
 	} {
 		known := map[string]bool{}
-		for _, payload := range Discovery(id, c.device, c.lang) {
+		for _, payload := range Discovery(id, c.device, c.lang, 18) {
 			var m map[string]any
 			_ = json.Unmarshal(payload, &m)
 			known[m["default_entity_id"].(string)] = true
