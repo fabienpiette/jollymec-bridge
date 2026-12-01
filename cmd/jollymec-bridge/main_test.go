@@ -86,7 +86,7 @@ func TestLoadConfigGotify(t *testing.T) {
 	setEnv(t, with(map[string]string{"GOTIFY_URL": "http://gotify:8083", "GOTIFY_TOKEN": "tok"}))
 	c, err := loadConfig()
 	if err != nil || c.gotifyURL != "http://gotify:8083" || c.gotifyToken != "tok" ||
-		len(c.notifyEvents) != 4 || c.unreachableAfter.String() != "5m0s" {
+		len(c.notifyEvents) != 5 || c.unreachableAfter.String() != "5m0s" {
 		t.Fatalf("defaults: %+v %v", c, err)
 	}
 

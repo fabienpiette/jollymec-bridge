@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fabienpiette/jollymec-bridge/internal/pellets"
 	"github.com/fabienpiette/jollymec-bridge/internal/stove"
 )
 
@@ -45,7 +46,7 @@ func prios(ms []Message) []int {
 }
 
 func TestParseFamilies(t *testing.T) {
-	if f, err := ParseFamilies(""); err != nil || len(f) != 4 {
+	if f, err := ParseFamilies(""); err != nil || len(f) != 5 || !f[FamilyPellets] {
 		t.Fatalf("default: %v %v", f, err)
 	}
 	if f, err := ParseFamilies("fault, lifecycle"); err != nil || len(f) != 2 || !f[FamilyFault] || !f[FamilyLifecycle] {
@@ -265,5 +266,37 @@ func TestAlarmAdvice(t *testing.T) {
 	ms = feed(newDet(stove.English), 7, 13)
 	if len(ms) != 1 || !strings.Contains(ms[0].Body, "brazier") || !strings.Contains(ms[0].Body, "Off") {
 		t.Fatalf("13 en: %+v", ms)
+	}
+}
+
+func TestPelletAlerts(t *testing.T) {
+	d := newDet(stove.French)
+	lvl, h := 4.9, 3.9
+	ms := d.OnPellets([]pellets.Alert{pellets.AlertLow}, &lvl, &h, t0)
+	if len(ms) != 1 || ms[0].Priority != 5 || !strings.Contains(ms[0].Title, "pellets bas") ||
+		!strings.Contains(ms[0].Body, "4,9") || !strings.Contains(ms[0].Body, "estim") {
+		t.Fatalf("low fr: %+v", ms)
+	}
+	lvl = 1.9
+	ms = d.OnPellets([]pellets.Alert{pellets.AlertCritical}, &lvl, nil, t0)
+	if len(ms) != 1 || ms[0].Priority != 8 || !strings.Contains(ms[0].Title, "presque vides") {
+		t.Fatalf("critical fr: %+v", ms)
+	}
+	ms = d.OnPellets([]pellets.Alert{pellets.AlertService}, &lvl, nil, t0)
+	if len(ms) != 1 || ms[0].Priority != 5 || !strings.Contains(ms[0].Title, "entretien") {
+		t.Fatalf("service fr: %+v", ms)
+	}
+	e := newDet(stove.English)
+	ms = e.OnPellets([]pellets.Alert{pellets.AlertLow, pellets.AlertCritical, pellets.AlertService}, &lvl, nil, t0)
+	if len(ms) != 3 || !strings.Contains(ms[0].Title, "low") || !strings.Contains(ms[1].Title, "nearly empty") ||
+		!strings.Contains(ms[2].Title, "service") || !strings.Contains(ms[0].Body, "1.9") {
+		t.Fatalf("en: %+v", ms)
+	}
+}
+
+func TestPelletsFamilyDisabled(t *testing.T) {
+	lvl := 1.0
+	if ms := newDet(stove.English, FamilyFault).OnPellets([]pellets.Alert{pellets.AlertLow}, &lvl, nil, t0); len(ms) != 0 {
+		t.Fatalf("got %+v", ms)
 	}
 }
