@@ -10,6 +10,12 @@
 #   sensor.pellet_stove_state             → sensor.poele_etat
 #   sensor.pellet_stove_state_code        → sensor.poele_code_d_etat
 #   sensor.pellet_stove_room_temperature  → sensor.poele_temperature_ambiante
+#   number.pellet_stove_pellets_left      → number.poele_pellets_restants
+#   sensor.pellet_stove_hours_left        → sensor.poele_autonomie
+#   button.pellet_stove_hopper_full       → button.poele_tremie_pleine
+#   button.pellet_stove_1_bag             → button.poele_1_sac
+#   sensor.pellet_stove_hours_since_service → sensor.poele_heures_depuis_entretien
+#   button.pellet_stove_service_done      → button.poele_entretien_fait
 # Another DEVICE_NAME changes the "pellet_stove" prefix the same way.
 title: Pellet stove
 views:
@@ -79,6 +85,37 @@ views:
               **{{ s }}** for {{ relative_time(states.sensor.pellet_stove_state.last_changed) }}
               · code {{ states('sensor.pellet_stove_state_code') }}
               {% endif %}
+
+      # Pellet estimate (PELLET_HOPPER_KG > 0). Unknown until the first refill.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Pellets
+            icon: mdi:grain
+          - type: tile
+            entity: number.pellet_stove_pellets_left
+            name: Pellets left (estimate)
+            color: amber
+            grid_options:
+              columns: full
+          - type: tile
+            entity: sensor.pellet_stove_hours_left
+            name: Hours left
+            color: amber
+          - type: tile
+            entity: button.pellet_stove_hopper_full
+            name: Hopper full
+            color: green
+          - type: tile
+            entity: button.pellet_stove_1_bag
+            name: +1 bag
+            color: green
+          - type: tile
+            entity: sensor.pellet_stove_hours_since_service
+            name: Since service
+          - type: tile
+            entity: button.pellet_stove_service_done
+            name: Service done
 
       - type: grid
         column_span: 2

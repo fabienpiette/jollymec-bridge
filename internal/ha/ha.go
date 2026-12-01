@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fabienpiette/jollymec-bridge/internal/pellets"
 	"github.com/fabienpiette/jollymec-bridge/internal/stove"
 )
 
@@ -28,14 +29,23 @@ func StateTopic(id string) string        { return Base(id) + "/state" }
 func AvailabilityTopic(id string) string { return Base(id) + "/availability" }
 func CommandPrefix(id string) string     { return Base(id) + "/set/" }
 
+// PelletsTopic holds the pellet estimate: retained, it is also the bridge's
+// saved state (see internal/pellets).
+func PelletsTopic(id string) string { return Base(id) + "/pellets" }
+
 var entityNames = map[stove.Language]map[string]string{
-	stove.English: {"power": "Power", "state": "State", "state_code": "State code", "room_temp": "Room temperature"},
-	stove.French:  {"power": "Puissance", "state": "État", "state_code": "Code d'état", "room_temp": "Température ambiante"},
+	stove.English: {"power": "Power", "state": "State", "state_code": "State code", "room_temp": "Room temperature",
+		"pellets": "Pellets left", "hours_left": "Hours left", "refill_full": "Hopper full", "refill_bag": "+1 bag",
+		"service_hours": "Hours since service", "service_done": "Service done"},
+	stove.French: {"power": "Puissance", "state": "État", "state_code": "Code d'état", "room_temp": "Température ambiante",
+		"pellets": "Pellets restants", "hours_left": "Autonomie", "refill_full": "Trémie pleine", "refill_bag": "+1 sac",
+		"service_hours": "Heures depuis entretien", "service_done": "Entretien fait"},
 }
 
 // Discovery returns retained discovery payloads keyed by topic. name is the
-// HA device name; lang selects the entity names.
-func Discovery(id, name string, lang stove.Language) map[string][]byte {
+// HA device name; lang selects the entity names; hopperKg > 0 adds the
+// pellet estimate entities.
+func Discovery(id, name string, lang stove.Language, hopperKg float64) map[string][]byte {
 	names := entityNames[lang]
 	dev := map[string]any{
 		"identifiers":  []string{"jollymec_" + id},
@@ -110,7 +120,98 @@ func Discovery(id, name string, lang stove.Language) map[string][]byte {
 	room["unit_of_measurement"] = "°C"
 	add("sensor", "room_temp", room)
 
+	if hopperKg > 0 {
+		addPellets(id, names, common, add, hopperKg)
+	}
 	return out
+}
+
+// unknownIfNull renders a JSON field, or "None" (HA: unknown) when null.
+func unknownIfNull(field string) string {
+	return "{{ value_json." + field + " if value_json." + field + " is not none else 'None' }}"
+}
+
+func addPellets(id string, names map[string]string, common func(key, ename string) map[string]any,
+	add func(component, key string, cfg map[string]any), hopperKg float64) {
+	level := common("pellets", names["pellets"])
+	maps.Copy(level, map[string]any{
+		"state_topic":         PelletsTopic(id),
+		"value_template":      unknownIfNull("level_kg"),
+		"payload_reset":       "None",
+		"command_topic":       CommandPrefix(id) + "pellets",
+		"min":                 0,
+		"max":                 hopperKg,
+		"step":                0.5,
+		"mode":                "box",
+		"unit_of_measurement": "kg",
+		"icon":                "mdi:grain",
+	})
+	add("number", "pellets", level)
+
+	left := common("hours_left", names["hours_left"])
+	maps.Copy(left, map[string]any{
+		"state_topic":                 PelletsTopic(id),
+		"value_template":              unknownIfNull("hours_left"),
+		"device_class":                "duration",
+		"unit_of_measurement":         "h",
+		"suggested_display_precision": 1,
+		"icon":                        "mdi:timer-sand",
+	})
+	add("sensor", "hours_left", left)
+
+	svc := common("service_hours", names["service_hours"])
+	maps.Copy(svc, map[string]any{
+		"state_topic":                 PelletsTopic(id),
+		"value_template":              "{{ value_json.service_hours }}",
+		"device_class":                "duration",
+		"unit_of_measurement":         "h",
+		"suggested_display_precision": 0,
+		"entity_category":             "diagnostic",
+		"icon":                        "mdi:wrench-clock",
+	})
+	add("sensor", "service_hours", svc)
+
+	for _, b := range []struct{ key, topic, payload, icon, category string }{
+		{"refill_full", "pellets", "full", "mdi:basket-fill", ""},
+		{"refill_bag", "pellets", "bag", "mdi:sack", ""},
+		{"service_done", "service", "done", "mdi:wrench-check", "config"},
+	} {
+		btn := common(b.key, names[b.key])
+		delete(btn, "state_topic")
+		btn["command_topic"] = CommandPrefix(id) + b.topic
+		btn["payload_press"] = b.payload
+		btn["icon"] = b.icon
+		if b.category != "" {
+			btn["entity_category"] = b.category
+		}
+		add("button", b.key, btn)
+	}
+}
+
+// ParsePelletCommand parses /set/pellets ("full", "bag" or a level in kg) and
+// /set/service ("done"). ok is false for other command topics.
+func ParsePelletCommand(suffix string, payload []byte, hopperKg float64) (pellets.Action, bool, error) {
+	v := strings.TrimSpace(string(payload))
+	switch suffix {
+	case "pellets":
+		switch v {
+		case "full":
+			return pellets.Action{Kind: pellets.ActionFull}, true, nil
+		case "bag":
+			return pellets.Action{Kind: pellets.ActionBag}, true, nil
+		}
+		kg, err := strconv.ParseFloat(v, 64)
+		if err != nil || kg < 0 || kg > hopperKg {
+			return pellets.Action{}, true, fmt.Errorf("pellet level %q: want full, bag or 0–%g kg", v, hopperKg)
+		}
+		return pellets.Action{Kind: pellets.ActionSet, Kg: kg}, true, nil
+	case "service":
+		if v == "done" {
+			return pellets.Action{Kind: pellets.ActionServiceDone}, true, nil
+		}
+		return pellets.Action{}, true, fmt.Errorf("service command %q: want done", v)
+	}
+	return pellets.Action{}, false, nil
 }
 
 var foldAccents = strings.NewReplacer(

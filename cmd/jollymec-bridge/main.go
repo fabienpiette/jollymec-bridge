@@ -172,7 +172,7 @@ func main() {
 		slog.Info("mqtt connected", "broker", cfg.mqttURL)
 		notifier.OnMQTT(true)
 		publish(c, ha.BridgeStatusTopic, true, []byte("online"))
-		for topic, payload := range ha.Discovery(id, cfg.deviceName, cfg.lang) {
+		for topic, payload := range ha.Discovery(id, cfg.deviceName, cfg.lang, 0) {
 			publish(c, topic, true, payload)
 		}
 		c.Subscribe(ha.CommandPrefix(id)+"#", 1, func(_ mqtt.Client, m mqtt.Message) {
