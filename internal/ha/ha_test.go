@@ -130,6 +130,7 @@ func TestStatePayload(t *testing.T) {
 func TestCommandFor(t *testing.T) {
 	on := &stove.State{Setpoint: 19, Power: 2, Mode: stove.ModeIdle}
 	off := &stove.State{Setpoint: 19, Power: 2, Mode: stove.ModeOff}
+	alarm := &stove.State{Code: 13, Setpoint: 19, Power: 2, Mode: stove.ModeIdle} // as decoded for code 13
 	cases := []struct {
 		name    string
 		topic   string
@@ -147,6 +148,7 @@ func TestCommandFor(t *testing.T) {
 		{"power change", "power", "3", on, "power(3)", false},
 		{"same power: no EEPROM write", "power", "2", on, "", false},
 		{"unknown state: still send", "setpoint", "19", nil, "setpoint(19)", false},
+		{"off during an alarm is sent (may reset it)", "mode", "off", alarm, "off(0)", false},
 		{"garbage", "setpoint", "abc", on, "", true},
 		{"bad mode", "mode", "cool", on, "", true},
 		{"unknown topic", "fan", "1", on, "", true},
@@ -165,5 +167,13 @@ func TestCommandFor(t *testing.T) {
 				t.Fatalf("got %q want %q", got, c.want)
 			}
 		})
+	}
+}
+
+func TestStatePayloadAlarm(t *testing.T) {
+	var m map[string]any
+	_ = json.Unmarshal(StatePayload(stove.State{Code: 12, Mode: stove.ModeIdle}, stove.French), &m)
+	if m["text"] != "Finit pellet" || m["hvac_mode"] != "heat" || m["hvac_action"] != "idle" {
+		t.Fatalf("alarm payload %v", m)
 	}
 }

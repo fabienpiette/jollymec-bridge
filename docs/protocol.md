@@ -70,6 +70,12 @@ Examples: `2323 a0 0000 f768`, `2323 a2 0002 6b22 9eeb`.
 | `9` | – | cleaning, per JollyMecApi; not observed yet |
 | `10` | Attente stand-by | about to go to stand-by |
 | `11` | Stand-by | switched on, waiting (room above the setpoint) |
+| `12` | Finit pellet | **alarm**: out of pellets (seen during ignition, before `13`) |
+| `13` | Manque allumage | **alarm**: ignition failure; reset from the display returns to `0` |
+
+Observed on 2026-12-01: ignition `1→2→3→5`, then `12` (no pellets), then `13`
+(ignition failed), then `0` after a reset on the display. Whether an off
+command (`a1 [0xE8, 0xAA]`) also resets an alarm is not known yet.
 
 ## Commands (Botero 2)
 
