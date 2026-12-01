@@ -22,6 +22,14 @@ services:
       # GOTIFY_TOKEN: ${GOTIFY_TOKEN}          # a Gotify application token
       # NOTIFY_EVENTS: "unreachable,fault,command,lifecycle"
       # NOTIFY_UNREACHABLE_AFTER: "5m"
+      # Pellet estimate (see README.md); defaults are a Botero 2 8 kW, 0 disables:
+      # PELLET_HOPPER_KG: "18"
+      # PELLET_BAG_KG: "15"
+      # PELLET_KG_PER_HOUR_MIN: "0.62"
+      # PELLET_KG_PER_HOUR_MAX: "1.88"
+      # PELLET_LOW_KG: "5"
+      # PELLET_CRITICAL_KG: "2"
+      # SERVICE_INTERVAL_HOURS: "100"
     read_only: true
     security_opt:
       - no-new-privileges:true

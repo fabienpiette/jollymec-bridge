@@ -33,6 +33,10 @@ One device, found automatically through MQTT discovery:
 | State (sensor) | Off, Ignition, Running, Running (cleaning), Shutting down, Stand-by pending, Stand-by, and the alarms Out of pellets, Ignition failure |
 | State code (sensor, diagnostic) | raw state code |
 | Room temperature (sensor) | °C, with long-term statistics |
+| Pellets left (number) | [estimated](#pellet-estimate) kg in the hopper; type a value to correct it |
+| Hours left (sensor) | pellets left at the current consumption |
+| Hopper full, +1 bag (buttons) | record a refill |
+| Hours since service (sensor), Service done (button) | burning hours for the maintenance reminder |
 
 Entities become *unavailable* when the bridge is down or the stove has not
 answered for 4 poll intervals.
@@ -112,6 +116,11 @@ first `stove state=…` line, and the device appears in Home Assistant
 | `GOTIFY_URL`, `GOTIFY_TOKEN` | – | enable [notifications](#notifications-gotify): server URL and an application token |
 | `NOTIFY_EVENTS` | all four | comma list of `unreachable`, `fault`, `command`, `lifecycle` |
 | `NOTIFY_UNREACHABLE_AFTER` | `5m` | delay before "unreachable" alerts (minimum `1m`) |
+| `PELLET_HOPPER_KG` | `18` | hopper capacity; `0` disables the [pellet estimate](#pellet-estimate) |
+| `PELLET_BAG_KG` | `15` | weight added by "+1 bag" |
+| `PELLET_KG_PER_HOUR_MIN`, `PELLET_KG_PER_HOUR_MAX` | `0.62`, `1.88` | consumption at power 1 and power 5 (your stove's manual, "technical data") |
+| `PELLET_LOW_KG`, `PELLET_CRITICAL_KG` | `5`, `2` | "pellets low" and "nearly empty" thresholds |
+| `SERVICE_INTERVAL_HOURS` | `100` | burning hours between services; `0` disables the reminder |
 
 ### Notifications (Gotify)
 
@@ -126,10 +135,37 @@ Assistant or the MQTT broker is down. Create an application in Gotify and set
 | `fault` | an alarm: out of pellets (code 12) or ignition failure (13), named in the message with what to do; ignition ended in Off without the stove lighting; a state code outside the known table, probably another alarm | 8 |
 | `command` | a command the stove never acknowledged; the daily EEPROM budget reached (once a day) | 5 |
 | `lifecycle` | the stove lit after a start from Off; the stove switched off. Relights after stand-by send nothing | 2 |
+| `pellets` | estimated pellets below `PELLET_LOW_KG` (5), then below `PELLET_CRITICAL_KG` (8); service interval reached (5) | 5 / 8 / 5 |
 
 Messages follow `STOVE_LANGUAGE` and start with `DEVICE_NAME`. Nothing is sent
 for the first reading after a start or a reconnection. A slow or unreachable
 Gotify never delays the stove: messages wait in a small queue and are retried.
+
+### Pellet estimate
+
+There is no level sensor in the hopper, so the bridge **estimates** the
+pellets left from what it sees every poll: the stove's state and power level.
+The defaults are a Jolly Mec Botero 2 8 kW (18 kg hopper, 0.62 kg/h at power 1
+to 1.88 kg/h at power 5); set the `PELLET_*` variables from your stove's manual.
+
+- **Counting:** running and brazier cleaning consume at the power level's rate
+  (linear between power 1 and 5); ignition and ECO at the power 1 rate; off,
+  stand-by, shutdown and alarms consume nothing. A gap of more than 15 min
+  between two readings is not counted.
+- **Refills:** press *Hopper full* (level = capacity) or *+1 bag* (adds a bag,
+  capped at the capacity), or type the level you see. An "out of pellets"
+  alarm (code 12) sets the level to 0.
+- **Unknown until the first refill:** until then the level shows *unknown* and
+  no pellet alert is sent.
+- **Saved in MQTT:** the estimate is a retained message on
+  `jollymec/<id>/pellets`, so it survives restarts without a volume. After a
+  restart the bridge publishes nothing there until it has read it back. If the
+  broker loses its retained messages, press a refill button once.
+- **Service reminder:** burning hours since *Service done*; an alert at
+  `SERVICE_INTERVAL_HOURS` (the Botero 2 shows "Ordinary Service" every 100 h).
+
+It drifts with pellet quality: expect to correct it now and then, and keep a
+margin before relying on the last kilos.
 
 ## Good to know
 
@@ -157,6 +193,9 @@ Gotify never delays the stove: messages wait in a small queue and are retried.
 | `jollymec/<id>/set/mode` | `heat` or `off` |
 | `jollymec/<id>/set/setpoint` | e.g. `19.5` |
 | `jollymec/<id>/set/power` | `1`–`5` |
+| `jollymec/<id>/pellets` | JSON: `level_kg` (null = unknown), `hours_left`, `service_hours`, `updated` (retained; also the saved state) |
+| `jollymec/<id>/set/pellets` | `full`, `bag`, or a level in kg |
+| `jollymec/<id>/set/service` | `done` |
 
 ## Protocol
 
