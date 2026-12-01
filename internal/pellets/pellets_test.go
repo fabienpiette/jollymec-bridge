@@ -166,7 +166,8 @@ func TestAlarm12SnapsToZero(t *testing.T) {
 
 func TestAlarm12BeforeRestore(t *testing.T) {
 	k := tr()
-	k.OnState(12, 3, at(0))
+	k.OnState(5, 3, at(0)) // ignition, as on 2026-12-01
+	k.OnState(12, 3, at(1))
 	if l := level(t, k); l != 0 || !k.Restored() {
 		t.Fatalf("level %v restored %v", l, k.Restored())
 	}
@@ -277,5 +278,28 @@ func TestRestoreBelowLowDoesNotRepeat(t *testing.T) {
 	}
 	if al := burn(k, 7, 5, 61, 61+60); len(al) != 1 || al[0] != AlertCritical {
 		t.Fatalf("crossing 2 kg later: %v, want [critical]", al)
+	}
+}
+
+// A restart while the stove still shows alarm 12 (owner already refilled and
+// pressed "Hopper full") must not wipe the saved refill: only a transition
+// into 12 means "just ran out".
+func TestAlarm12OnFirstReadingKeepsSavedLevel(t *testing.T) {
+	k := tr()
+	k.OnState(12, 3, at(0)) // first reading after a restart
+	if k.Restored() || k.Level() != nil {
+		t.Fatalf("first reading 12 restored the tracker (level %v)", k.Level())
+	}
+	if !k.Restore(Saved{LevelKg: ptr(18), ServiceHours: 10}) {
+		t.Fatal("saved refill refused")
+	}
+	k.OnState(12, 3, at(1))
+	if l := level(t, k); l != 18 {
+		t.Fatalf("level %v, want the saved 18", l)
+	}
+	k.OnState(0, 3, at(2))
+	k.OnState(12, 3, at(3)) // a real new alarm still snaps to 0
+	if l := level(t, k); l != 0 {
+		t.Fatalf("level %v after a new alarm 12, want 0", l)
 	}
 }

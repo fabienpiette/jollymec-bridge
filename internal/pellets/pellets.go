@@ -165,7 +165,9 @@ func (t *Tracker) OnState(code, power int, now time.Time) []Alert {
 			}
 		}
 	}
-	entering12 := code == codeOutOfPellets && (!t.hasLast || t.lastCode != codeOutOfPellets)
+	// Only a transition into 12 means "just ran out": a first reading of 12
+	// (bridge restarted during an alarm) may predate a refill already saved.
+	entering12 := code == codeOutOfPellets && t.hasLast && t.lastCode != codeOutOfPellets
 	t.hasLast, t.lastCode, t.lastPow, t.lastAt = true, code, power, now
 	if entering12 {
 		// The stove itself reports an empty hopper: the estimate follows. The
