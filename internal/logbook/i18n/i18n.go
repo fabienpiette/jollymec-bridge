@@ -23,6 +23,10 @@ var en = map[string]string{
 	"task.technician_service.name":  "Annual technician service",
 	"task.technician_service.notes": "Flue, fume pass, fans, igniter, gaskets, safety devices, glass, gear motor. Obligatory yearly.",
 	"task.chimney_sweep.name":       "Chimney sweep (flue)",
+	"remind.soon":                   "Maintenance soon: %s",
+	"remind.soon.body":              "%s is coming up. Mark it done in the logbook once finished.",
+	"remind.due":                    "Maintenance due: %s",
+	"remind.due.body":               "%s is due now. Mark it done in the logbook once finished.",
 }
 
 var fr = map[string]string{
@@ -40,6 +44,10 @@ var fr = map[string]string{
 	"task.technician_service.name":  "Entretien annuel par un technicien",
 	"task.technician_service.notes": "Conduit, parcours des fumées, ventilateurs, allumeur, joints, dispositifs de sécurité, vitre, motoréducteur. Obligatoire chaque année.",
 	"task.chimney_sweep.name":       "Ramonage (conduit)",
+	"remind.soon":                   "Entretien bientôt : %s",
+	"remind.soon.body":              "%s approche. Marquez-le comme fait dans le carnet une fois terminé.",
+	"remind.due":                    "Entretien à faire : %s",
+	"remind.due.body":               "%s est à faire maintenant. Marquez-le comme fait dans le carnet une fois terminé.",
 }
 
 func table(lang stove.Language) map[string]string {
