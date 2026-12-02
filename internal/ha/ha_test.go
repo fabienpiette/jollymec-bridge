@@ -252,3 +252,9 @@ func TestParsePelletCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestCountersTopic(t *testing.T) {
+	if got := CountersTopic("2c3ae8123456"); got != "jollymec/2c3ae8123456/counters" {
+		t.Fatalf("got %q", got)
+	}
+}

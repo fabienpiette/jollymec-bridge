@@ -164,6 +164,16 @@ to 1.88 kg/h at power 5); set the `PELLET_*` variables from your stove's manual.
 - **Service reminder:** burning hours since *Service done*; an alert at
   `SERVICE_INTERVAL_HOURS` (the Botero 2 shows "Ordinary Service" every 100 h).
 
+### Counters
+
+Independently of the estimate, the bridge keeps lifetime totals that are never
+reset: burning hours and kilograms burned (from the same consumption rates), on
+the retained topic `jollymec/<id>/counters`. Like the estimate, they are read
+back after a restart and nothing is published until then. On a first start
+(no saved message after 10 s) the hours start from the hours since the last
+service, or 0 when unknown. Kilograms need the consumption rates; with
+`PELLET_HOPPER_KG=0` they stay at 0.
+
 It drifts with pellet quality: expect to correct it now and then, and keep a
 margin before relying on the last kilos.
 
@@ -194,6 +204,7 @@ margin before relying on the last kilos.
 | `jollymec/<id>/set/setpoint` | e.g. `19.5` |
 | `jollymec/<id>/set/power` | `1`–`5` |
 | `jollymec/<id>/pellets` | JSON: `level_kg` (null = unknown), `hours_left`, `service_hours`, `updated` (retained; also the saved state) |
+| `jollymec/<id>/counters` | JSON: `burn_hours_total`, `kg_total` (never reset), `bag_kg`, `updated` (retained; also the saved state) |
 | `jollymec/<id>/set/pellets` | `full`, `bag`, or a level in kg |
 | `jollymec/<id>/set/service` | `done` |
 

@@ -213,6 +213,13 @@ func main() {
 			"low_kg", cfg.pellets.LowKg, "critical_kg", cfg.pellets.CriticalKg, "service_hours", cfg.pellets.ServiceHours)
 	}
 
+	// --- Lifetime counters (always on) ---------------------------------------
+	cnt := newCounterHub(cfg.pellets, func(b []byte) {
+		if client != nil && client.IsConnected() {
+			publish(client, ha.CountersTopic(id), true, b)
+		}
+	})
+
 	opts := mqtt.NewClientOptions().
 		AddBroker(cfg.mqttURL).
 		SetClientID("jollymec-bridge-"+id).
@@ -234,6 +241,13 @@ func main() {
 			// then the bridge's own echo, which the tracker ignores.
 			c.Subscribe(ha.PelletsTopic(id), 1, func(_ mqtt.Client, m mqtt.Message) { pel.onRetained(m.Payload()) })
 		}
+		// Saved counters (restored once, then the bridge's own echo). If none
+		// arrives, seed from the service hours; a no-op once restored.
+		c.Subscribe(ha.CountersTopic(id), 1, func(_ mqtt.Client, m mqtt.Message) { cnt.onRetained(m.Payload()) })
+		time.AfterFunc(counterSeedAfter, func() {
+			h, ok := pel.serviceHours()
+			cnt.seedIfUnrestored(h, ok)
+		})
 		c.Subscribe(ha.CommandPrefix(id)+"#", 1, func(_ mqtt.Client, m mqtt.Message) {
 			suffix := strings.TrimPrefix(m.Topic(), ha.CommandPrefix(id))
 			if a, ok, err := ha.ParsePelletCommand(suffix, m.Payload(), cfg.pellets.HopperKg); ok {
@@ -275,6 +289,7 @@ func main() {
 		h.mu.Unlock()
 		notifier.OnState(s)
 		pel.onState(s)
+		cnt.onState(s)
 		if prev == nil || prev.Code != s.Code || prev.Setpoint != s.Setpoint || prev.Power != s.Power {
 			slog.Info("stove", "state", s.Text, "code", s.Code, "room", s.RoomTemp, "setpoint", s.Setpoint, "power", s.Power)
 		}
