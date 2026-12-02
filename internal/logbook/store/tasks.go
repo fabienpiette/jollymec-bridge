@@ -213,22 +213,25 @@ func (s *Store) DeleteTask(ctx context.Context, id int64) error {
 	return tx.Commit()
 }
 
-// recordDone links entryID to the task and sets its last-done fields.
-func recordDone(ctx context.Context, x execer, taskID, entryID int64, at time.Time, hours float64) error {
+// recordDone links entryID to the task and sets its last-done fields; nil
+// hours (unknown) stores LastDoneHours as NULL, never a made-up 0, so the
+// hours trigger has no base (reminders skip it) instead of a wrong one.
+func recordDone(ctx context.Context, x execer, taskID, entryID int64, at time.Time, hours *float64) error {
 	if _, err := x.ExecContext(ctx, `INSERT OR IGNORE INTO task_done (task_id, entry_id) VALUES (?, ?)`, taskID, entryID); err != nil {
 		return err
 	}
 	// A backdated completion is recorded but never moves last-done backwards.
 	_, err := x.ExecContext(ctx,
 		`UPDATE task SET last_done_at = ?, last_done_hours = ? WHERE id = ? AND (last_done_at IS NULL OR last_done_at <= ?)`,
-		ts(at), hours, taskID, ts(at))
+		ts(at), nullFloat(hours), taskID, ts(at))
 	return err
 }
 
 // MarkDone adds e (when e.ID == 0) or links the existing entry, records the
-// completion and sets LastDoneAt = e.At, LastDoneHours = hours. A second call
+// completion and sets LastDoneAt = e.At, LastDoneHours = hours (nil when the
+// burning hours are unknown: LastDoneHours becomes nil). A second call
 // within 60 s of LastDoneAt returns the previous entry id and changes nothing.
-func (s *Store) MarkDone(ctx context.Context, taskID int64, e Entry, hours float64) (int64, error) {
+func (s *Store) MarkDone(ctx context.Context, taskID int64, e Entry, hours *float64) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err

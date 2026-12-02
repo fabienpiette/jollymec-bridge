@@ -46,7 +46,7 @@ func TestMarkDoneSetsLastDoneAndHistory(t *testing.T) {
 	s, ctx := openTest(t), context.Background()
 	id := newTask(t, s)
 	at := time.Date(2026, 3, 1, 8, 0, 0, 0, time.UTC)
-	eid, err := s.MarkDone(ctx, id, Entry{At: at, Type: TypeCleaning, Title: "Clean"}, 250)
+	eid, err := s.MarkDone(ctx, id, Entry{At: at, Type: TypeCleaning, Title: "Clean"}, hp(250))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestMarkDoneSetsLastDoneAndHistory(t *testing.T) {
 	}
 	// Existing entry is linked, not duplicated.
 	pre, _ := s.AddEntry(ctx, Entry{At: at.Add(24 * time.Hour), Type: TypeCleaning, Title: "Other"})
-	got, err := s.MarkDone(ctx, id, Entry{ID: pre, At: at.Add(24 * time.Hour)}, 260)
+	got, err := s.MarkDone(ctx, id, Entry{ID: pre, At: at.Add(24 * time.Hour)}, hp(260))
 	if err != nil || got != pre {
 		t.Fatalf("link = %d, %v", got, err)
 	}
@@ -64,7 +64,7 @@ func TestMarkDoneSetsLastDoneAndHistory(t *testing.T) {
 	if len(hist) != 2 || hist[0].ID != pre || hist[1].ID != eid {
 		t.Fatalf("history = %+v", hist)
 	}
-	if _, err := s.MarkDone(ctx, 999, Entry{At: at, Type: TypeNote, Title: "x"}, 0); err != ErrNotFound {
+	if _, err := s.MarkDone(ctx, 999, Entry{At: at, Type: TypeNote, Title: "x"}, hp(0)); err != ErrNotFound {
 		t.Fatalf("missing task err = %v", err)
 	}
 }
@@ -73,11 +73,11 @@ func TestMarkDoneTwiceWithin60sIsIdempotent(t *testing.T) {
 	s, ctx := openTest(t), context.Background()
 	id := newTask(t, s)
 	at := time.Date(2026, 3, 1, 8, 0, 0, 0, time.UTC)
-	first, err := s.MarkDone(ctx, id, Entry{At: at, Type: TypeCleaning, Title: "Clean"}, 250)
+	first, err := s.MarkDone(ctx, id, Entry{At: at, Type: TypeCleaning, Title: "Clean"}, hp(250))
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := s.MarkDone(ctx, id, Entry{At: at.Add(5 * time.Second), Type: TypeCleaning, Title: "Clean"}, 251)
+	second, err := s.MarkDone(ctx, id, Entry{At: at.Add(5 * time.Second), Type: TypeCleaning, Title: "Clean"}, hp(251))
 	if err != nil || second != first {
 		t.Fatalf("second = %d, %v (want %d)", second, err, first)
 	}
@@ -88,7 +88,7 @@ func TestMarkDoneTwiceWithin60sIsIdempotent(t *testing.T) {
 		t.Fatalf("task changed: %+v", tk)
 	}
 	// Outside the window it is a new completion.
-	third, _ := s.MarkDone(ctx, id, Entry{At: at.Add(2 * time.Minute), Type: TypeCleaning, Title: "Clean"}, 252)
+	third, _ := s.MarkDone(ctx, id, Entry{At: at.Add(2 * time.Minute), Type: TypeCleaning, Title: "Clean"}, hp(252))
 	if third == first {
 		t.Fatal("expected a new entry after 60 s")
 	}
@@ -161,8 +161,8 @@ func TestMarkDoneBackdatedKeepsLastDone(t *testing.T) {
 	s, ctx := openTest(t), context.Background()
 	id := newTask(t, s)
 	at := time.Date(2026, 3, 8, 8, 0, 0, 0, time.UTC)
-	newer, _ := s.MarkDone(ctx, id, Entry{At: at, Type: TypeCleaning, Title: "Clean"}, 300)
-	older, err := s.MarkDone(ctx, id, Entry{At: at.AddDate(0, 0, -7), Type: TypeCleaning, Title: "Clean"}, 200)
+	newer, _ := s.MarkDone(ctx, id, Entry{At: at, Type: TypeCleaning, Title: "Clean"}, hp(300))
+	older, err := s.MarkDone(ctx, id, Entry{At: at.AddDate(0, 0, -7), Type: TypeCleaning, Title: "Clean"}, hp(200))
 	if err != nil || older == newer {
 		t.Fatalf("older = %d, %v", older, err)
 	}
@@ -174,7 +174,25 @@ func TestMarkDoneBackdatedKeepsLastDone(t *testing.T) {
 		t.Fatalf("history = %+v", hist)
 	}
 	// Idempotent return still points at the entry matching LastDoneAt.
-	if again, _ := s.MarkDone(ctx, id, Entry{At: at.Add(time.Second), Type: TypeCleaning, Title: "Clean"}, 301); again != newer {
+	if again, _ := s.MarkDone(ctx, id, Entry{At: at.Add(time.Second), Type: TypeCleaning, Title: "Clean"}, hp(301)); again != newer {
 		t.Fatalf("again = %d, want %d", again, newer)
+	}
+}
+
+func hp(v float64) *float64 { return &v }
+
+func TestMarkDoneUnknownHoursLeavesHoursUnset(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	id := newTask(t, s)
+	at := time.Date(2026, 3, 1, 8, 0, 0, 0, time.UTC)
+	if _, err := s.MarkDone(ctx, id, Entry{At: at, Type: TypeCleaning, Title: "Clean"}, hp(250)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MarkDone(ctx, id, Entry{At: at.Add(time.Hour), Type: TypeCleaning, Title: "Clean"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	tk, _ := s.Task(ctx, id)
+	if tk.LastDoneAt == nil || !tk.LastDoneAt.Equal(at.Add(time.Hour)) || tk.LastDoneHours != nil {
+		t.Fatalf("task = %+v, hours %v", tk, tk.LastDoneHours)
 	}
 }

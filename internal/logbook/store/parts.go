@@ -218,7 +218,7 @@ func (s *Store) Install(ctx context.Context, in Installation, replaceCurrent boo
 			return 0, err
 		}
 		for _, tid := range taskIDs {
-			if err := recordDone(ctx, tx, tid, *in.InstallEntryID, in.InstalledAt, in.InstalledHours); err != nil {
+			if err := recordDone(ctx, tx, tid, *in.InstallEntryID, in.InstalledAt, &in.InstalledHours); err != nil {
 				return 0, err
 			}
 		}

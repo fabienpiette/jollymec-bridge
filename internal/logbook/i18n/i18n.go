@@ -27,6 +27,16 @@ var en = map[string]string{
 	"remind.soon.body":              "%s is coming up. Mark it done in the logbook once finished.",
 	"remind.due":                    "Maintenance due: %s",
 	"remind.due.body":               "%s is due now. Mark it done in the logbook once finished.",
+	"alarm.advice.12":               "Refill the hopper, run LOAD PELLET from the stove's menu to refill the auger, empty the brazier, then reset with Off (stove display, or from Home Assistant).",
+	"alarm.advice.13":               "Empty and clean the brazier, check the pellet level, then reset with Off (stove display, or from Home Assistant). Never restart with a dirty brazier.",
+	"alarm.advice.unknown":          "This state code is not in the known table: probably an alarm. Check the stove's display.",
+	"alarm.cleared":                 "cleared at %s",
+	"refill.full":                   "Hopper filled",
+	"refill.bag":                    "+1 bag (%s kg)",
+	"refill.bag.nokg":               "+1 bag",
+	"refill.level":                  "Level set to %s kg",
+	"summary.title":                 "%.1f h · %.1f kg · %d alarm(s)",
+	"summary.title.nokg":            "%.1f h · %d alarm(s)",
 }
 
 var fr = map[string]string{
@@ -48,6 +58,16 @@ var fr = map[string]string{
 	"remind.soon.body":              "%s approche. Marquez-le comme fait dans le carnet une fois terminé.",
 	"remind.due":                    "Entretien à faire : %s",
 	"remind.due.body":               "%s est à faire maintenant. Marquez-le comme fait dans le carnet une fois terminé.",
+	"alarm.advice.12":               "Remplir la trémie, lancer LOAD PELLET (chargement pellet) dans le menu du poêle pour remplir la vis, vider le brasier, puis réarmer avec Off (écran du poêle, ou depuis Home Assistant).",
+	"alarm.advice.13":               "Vider et nettoyer le brasier, vérifier le niveau de pellets, puis réarmer avec Off (écran du poêle, ou depuis Home Assistant). Ne jamais rallumer avec un brasier sale.",
+	"alarm.advice.unknown":          "Ce code d'état est absent de la table connue : probablement une alarme. Vérifier l'écran du poêle.",
+	"alarm.cleared":                 "acquittée à %s",
+	"refill.full":                   "Trémie remplie",
+	"refill.bag":                    "+1 sac (%s kg)",
+	"refill.bag.nokg":               "+1 sac",
+	"refill.level":                  "Niveau réglé à %s kg",
+	"summary.title":                 "%.1f h · %.1f kg · %d alarme(s)",
+	"summary.title.nokg":            "%.1f h · %d alarme(s)",
 }
 
 func table(lang stove.Language) map[string]string {
