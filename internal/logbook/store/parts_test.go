@@ -113,3 +113,23 @@ func TestInstallMarksLinkedTaskDone(t *testing.T) {
 		t.Fatalf("unlinked task touched: %+v", tk)
 	}
 }
+
+func TestInstallBackdatedKeepsLastDone(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	pid, _ := s.AddPart(ctx, Part{Name: "Gasket"})
+	days := 30
+	tid, _ := s.AddTask(ctx, Task{Name: "Check", EveryDays: &days, PartID: &pid, WarnRatio: 0.1, Enabled: true})
+	now := time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)
+	old := now.AddDate(0, 0, -30)
+	e1, _ := s.AddEntry(ctx, Entry{At: now, Type: TypeRepair, Title: "new"})
+	e2, _ := s.AddEntry(ctx, Entry{At: old, Type: TypeRepair, Title: "old"})
+	s.Install(ctx, Installation{PartID: pid, InstalledAt: now, InstalledHours: 90, InstallEntryID: &e1}, false, "")
+	s.Install(ctx, Installation{PartID: pid, InstalledAt: old, InstalledHours: 40, InstallEntryID: &e2}, false, "")
+	tk, _ := s.Task(ctx, tid)
+	if !tk.LastDoneAt.Equal(now) || *tk.LastDoneHours != 90 {
+		t.Fatalf("task rewound: %+v", tk)
+	}
+	if hist, _ := s.TaskHistory(ctx, tid); len(hist) != 2 {
+		t.Fatalf("history = %d", len(hist))
+	}
+}

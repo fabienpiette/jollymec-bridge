@@ -218,7 +218,10 @@ func recordDone(ctx context.Context, x execer, taskID, entryID int64, at time.Ti
 	if _, err := x.ExecContext(ctx, `INSERT OR IGNORE INTO task_done (task_id, entry_id) VALUES (?, ?)`, taskID, entryID); err != nil {
 		return err
 	}
-	_, err := x.ExecContext(ctx, `UPDATE task SET last_done_at = ?, last_done_hours = ? WHERE id = ?`, ts(at), hours, taskID)
+	// A backdated completion is recorded but never moves last-done backwards.
+	_, err := x.ExecContext(ctx,
+		`UPDATE task SET last_done_at = ?, last_done_hours = ? WHERE id = ? AND (last_done_at IS NULL OR last_done_at <= ?)`,
+		ts(at), hours, taskID, ts(at))
 	return err
 }
 
@@ -258,7 +261,8 @@ func (s *Store) MarkDone(ctx context.Context, taskID int64, e Entry, hours float
 			var prev int64
 			err := tx.QueryRowContext(ctx,
 				`SELECT d.entry_id FROM task_done d JOIN entry e ON e.id = d.entry_id
-				 WHERE d.task_id = ? AND e.deleted_at IS NULL ORDER BY e.at DESC, d.entry_id DESC LIMIT 1`, taskID).Scan(&prev)
+				 WHERE d.task_id = ? AND e.deleted_at IS NULL
+				 ORDER BY (e.at = ?) DESC, e.at DESC, d.entry_id DESC LIMIT 1`, taskID, ts(*t.LastDoneAt)).Scan(&prev)
 			if err == nil {
 				return prev, nil
 			}

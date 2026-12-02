@@ -9,8 +9,7 @@ import (
 )
 
 func TestTaskValidate(t *testing.T) {
-	h, d, zero := 100.0, 7, 0.0
-	_ = zero
+	h, d := 100.0, 7
 	cases := []struct {
 		name string
 		t    Task
@@ -155,5 +154,27 @@ func TestUpdateAndBuiltinUnique(t *testing.T) {
 	}
 	if _, err := s.TaskByBuiltin(ctx, "nope"); err != ErrNotFound {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestMarkDoneBackdatedKeepsLastDone(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	id := newTask(t, s)
+	at := time.Date(2026, 3, 8, 8, 0, 0, 0, time.UTC)
+	newer, _ := s.MarkDone(ctx, id, Entry{At: at, Type: TypeCleaning, Title: "Clean"}, 300)
+	older, err := s.MarkDone(ctx, id, Entry{At: at.AddDate(0, 0, -7), Type: TypeCleaning, Title: "Clean"}, 200)
+	if err != nil || older == newer {
+		t.Fatalf("older = %d, %v", older, err)
+	}
+	tk, _ := s.Task(ctx, id)
+	if !tk.LastDoneAt.Equal(at) || *tk.LastDoneHours != 300 {
+		t.Fatalf("task rewound: %+v", tk)
+	}
+	if hist, _ := s.TaskHistory(ctx, id); len(hist) != 2 {
+		t.Fatalf("history = %+v", hist)
+	}
+	// Idempotent return still points at the entry matching LastDoneAt.
+	if again, _ := s.MarkDone(ctx, id, Entry{At: at.Add(time.Second), Type: TypeCleaning, Title: "Clean"}, 301); again != newer {
+		t.Fatalf("again = %d, want %d", again, newer)
 	}
 }
