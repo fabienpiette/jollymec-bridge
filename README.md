@@ -171,8 +171,8 @@ reset: burning hours and kilograms burned (from the same consumption rates), on
 the retained topic `jollymec/<id>/counters`. Like the estimate, they are read
 back after a restart and nothing is published until then. On a first start
 (no saved message after 10 s) the hours start from the hours since the last
-service, or 0 when unknown. Kilograms need the consumption rates; with
-`PELLET_HOPPER_KG=0` they stay at 0.
+service, or 0 when unknown. Kilograms use the consumption rates
+(`PELLET_KG_PER_HOUR_*`), also when `PELLET_HOPPER_KG=0`.
 
 It drifts with pellet quality: expect to correct it now and then, and keep a
 margin before relying on the last kilos.

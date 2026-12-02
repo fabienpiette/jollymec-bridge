@@ -97,16 +97,29 @@ func loadPelletConfig(c *config) error {
 		return v, nil
 	}
 	hopper, err := num("PELLET_HOPPER_KG", "18")
-	if err != nil || hopper == 0 {
-		return err // 0: feature off, the other variables are not read
+	if err != nil {
+		return err
 	}
 	p := pellets.Config{HopperKg: hopper}
-	for _, f := range []struct {
+	type field struct {
 		key, def string
 		dst      *float64
-	}{
+	}
+	// The lifetime counters use these two even with the estimate off.
+	for _, f := range []field{
 		{"PELLET_BAG_KG", "15", &p.BagKg}, {"PELLET_KG_PER_HOUR_MIN", "0.62", &p.MinKgH},
-		{"PELLET_KG_PER_HOUR_MAX", "1.88", &p.MaxKgH}, {"PELLET_LOW_KG", "5", &p.LowKg},
+		{"PELLET_KG_PER_HOUR_MAX", "1.88", &p.MaxKgH},
+	} {
+		if *f.dst, err = num(f.key, f.def); err != nil {
+			return err
+		}
+	}
+	if hopper == 0 {
+		c.pellets = p // estimate off: the other variables are not read or validated
+		return nil
+	}
+	for _, f := range []field{
+		{"PELLET_LOW_KG", "5", &p.LowKg},
 		{"PELLET_CRITICAL_KG", "2", &p.CriticalKg}, {"SERVICE_INTERVAL_HOURS", "100", &p.ServiceHours},
 	} {
 		if *f.dst, err = num(f.key, f.def); err != nil {

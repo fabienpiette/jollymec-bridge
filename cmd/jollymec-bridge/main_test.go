@@ -157,3 +157,20 @@ func TestLoadConfigPellets(t *testing.T) {
 		})
 	}
 }
+
+// The lifetime counters need the consumption rates and bag size even when
+// the pellet estimate is off.
+func TestLoadConfigConsumptionDefaultsWithEstimateOff(t *testing.T) {
+	base := map[string]string{"MODULE_ID": "2c3ae8123456", "MQTT_URL": "tcp://b:1883", "PELLET_HOPPER_KG": "0"}
+	setEnv(t, base)
+	c, err := loadConfig()
+	if err != nil || c.pellets.HopperKg != 0 || c.pellets.MinKgH != 0.62 || c.pellets.MaxKgH != 1.88 || c.pellets.BagKg != 15 {
+		t.Fatalf("defaults: %+v %v", c.pellets, err)
+	}
+	base["PELLET_KG_PER_HOUR_MIN"], base["PELLET_KG_PER_HOUR_MAX"], base["PELLET_BAG_KG"] = "0.5", "2", "10"
+	setEnv(t, base)
+	c, err = loadConfig()
+	if err != nil || c.pellets.MinKgH != 0.5 || c.pellets.MaxKgH != 2 || c.pellets.BagKg != 10 {
+		t.Fatalf("overrides: %+v %v", c.pellets, err)
+	}
+}
