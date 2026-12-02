@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite" // pure-Go driver, registers "sqlite"
@@ -27,6 +28,9 @@ var migrationFS embed.FS
 type Store struct {
 	db  *sql.DB
 	dir string
+
+	// fileMu serialises attachment file placement and removal with their rows.
+	fileMu sync.Mutex
 }
 
 // Open creates dir/files, opens dir/logbook.db and applies pending migrations.
