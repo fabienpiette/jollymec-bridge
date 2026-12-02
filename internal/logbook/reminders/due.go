@@ -44,6 +44,7 @@ const seasonSoonDays = 30
 type Clock struct {
 	Now              time.Time
 	Hours            *float64 // total burn hours; nil: unknown, the hours trigger is ignored
+	FirstRunHours    *float64 // burn hours at the logbook's first run; nil: unknown
 	Loc              *time.Location
 	FirstRun         time.Time           // start of history, for tasks never done
 	HeatingDaysSince func(time.Time) int // days burned since the given time; nil: heating-days trigger ignored
@@ -74,11 +75,7 @@ func Evaluate(t store.Task, c Clock) Status {
 		evalSeason(&st, t, c, loc)
 		return st
 	}
-	if t.EveryHours != nil && c.Hours != nil {
-		base := 0.0
-		if t.LastDoneHours != nil {
-			base = *t.LastDoneHours
-		}
+	if base, ok := hoursBase(t, c); ok && t.EveryHours != nil && c.Hours != nil {
 		used := math.Max(*c.Hours-base, 0)
 		left := *t.EveryHours - used
 		st.HoursLeft = &left
@@ -111,6 +108,20 @@ func Evaluate(t store.Task, c Clock) Status {
 		}
 	}
 	return st
+}
+
+// hoursBase is the counter value the hours trigger counts from: the hours at
+// the last completion, or at the logbook's first run for a task never done.
+// A task done with unknown hours, or never done with unknown first-run hours,
+// has no base: its hours trigger is skipped rather than shown falsely due.
+func hoursBase(t store.Task, c Clock) (float64, bool) {
+	switch {
+	case t.LastDoneHours != nil:
+		return *t.LastDoneHours, true
+	case t.LastDoneAt != nil || c.FirstRunHours == nil:
+		return 0, false
+	}
+	return *c.FirstRunHours, true
 }
 
 func grade(left, warn float64) State {

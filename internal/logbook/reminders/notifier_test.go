@@ -2,6 +2,7 @@ package reminders
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -163,5 +164,43 @@ func TestNotifierSurvivesRestart(t *testing.T) {
 	}
 	if got := rec2.all(); len(got) != 0 {
 		t.Fatalf("after restart: %+v, want none", got)
+	}
+}
+
+// failingKV fails SetKV for one key and stores everything else in memory.
+type failingKV struct {
+	failKey string
+	m       map[string]string
+}
+
+func (f *failingKV) GetKV(_ context.Context, k string) (string, bool, error) {
+	v, ok := f.m[k]
+	return v, ok, nil
+}
+
+func (f *failingKV) SetKV(_ context.Context, k, v string) error {
+	if k == f.failKey {
+		return errors.New("disk full")
+	}
+	f.m[k] = v
+	return nil
+}
+
+func TestNotifierContinuesAfterError(t *testing.T) {
+	ctx, rec := context.Background(), &recorder{}
+	kv := &failingKV{failKey: "remind:1:never", m: map[string]string{}}
+	n := &Notifier{kv: kv, sender: rec, lang: stove.English}
+	a := store.Task{ID: 1, Name: "A", EveryHours: fptr(100), WarnRatio: 0.1, Enabled: true}
+	b := store.Task{ID: 2, Name: "B", EveryHours: fptr(100), WarnRatio: 0.1, Enabled: true}
+	err := n.Check(ctx, []Status{{Task: a, State: Due}, {Task: b, State: Due}})
+	if err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Fatalf("err = %v, want the kv failure", err)
+	}
+	msgs := rec.all()
+	if len(msgs) != 1 || !strings.Contains(msgs[0].Title, "B") {
+		t.Fatalf("messages = %+v, want only B's", msgs)
+	}
+	if kv.m["remind:2:never"] != "due" {
+		t.Errorf("B not recorded: %v", kv.m)
 	}
 }

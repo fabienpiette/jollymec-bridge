@@ -44,10 +44,10 @@ func TestEvaluate(t *testing.T) {
 		hoursLeft *float64
 		daysLeft  *int
 	}{
-		{"hours 89 ok", hours100, Clock{Now: day(2026, 12, 2), Hours: fptr(89), Loc: loc}, OK, fptr(11), nil},
-		{"hours 91 soon", hours100, Clock{Now: day(2026, 12, 2), Hours: fptr(91), Loc: loc}, Soon, fptr(9), nil},
-		{"hours 100 due", hours100, Clock{Now: day(2026, 12, 2), Hours: fptr(100), Loc: loc}, Due, fptr(0), nil},
-		{"hours unknown ok", hours100, Clock{Now: day(2026, 12, 2), Loc: loc}, OK, nil, nil},
+		{"hours 89 ok", hours100, Clock{Now: day(2026, 12, 2), Hours: fptr(89), FirstRunHours: fptr(0), Loc: loc}, OK, fptr(11), nil},
+		{"hours 91 soon", hours100, Clock{Now: day(2026, 12, 2), Hours: fptr(91), FirstRunHours: fptr(0), Loc: loc}, Soon, fptr(9), nil},
+		{"hours 100 due", hours100, Clock{Now: day(2026, 12, 2), Hours: fptr(100), FirstRunHours: fptr(0), Loc: loc}, Due, fptr(0), nil},
+		{"hours unknown ok", hours100, Clock{Now: day(2026, 12, 2), FirstRunHours: fptr(0), Loc: loc}, OK, nil, nil},
 		{"hours since last done", func() store.Task { x := hours100; x.LastDoneHours = fptr(250); return x }(),
 			Clock{Now: day(2026, 12, 2), Hours: fptr(345), Loc: loc}, Soon, fptr(5), nil},
 		{"disabled is ok", disabled, Clock{Now: day(2026, 12, 2), Hours: fptr(500), Loc: loc}, OK, nil, nil},
@@ -178,5 +178,36 @@ func TestSeasonWindowDSTAndYearEdges(t *testing.T) {
 				t.Errorf("end %v not local midnight", end)
 			}
 		})
+	}
+}
+
+func TestHoursNeverDoneCountsFromFirstRun(t *testing.T) {
+	task := store.Task{ID: 1, EveryHours: fptr(100), WarnRatio: 0.1, Enabled: true}
+	for _, c := range []struct {
+		hours float64
+		want  State
+		left  float64
+	}{{2050, OK, 50}, {2095, Soon, 5}, {2100, Due, 0}} {
+		got := Evaluate(task, Clock{Now: time.Now(), Hours: fptr(c.hours), FirstRunHours: fptr(2000)})
+		if got.State != c.want || got.HoursLeft == nil || *got.HoursLeft != c.left {
+			t.Errorf("hours %v: state %q left %v, want %q %v", c.hours, got.State, deref(got.HoursLeft), c.want, c.left)
+		}
+	}
+}
+
+func TestHoursDoneWithoutHoursSkipped(t *testing.T) {
+	done := time.Now().Add(-time.Hour)
+	task := store.Task{ID: 1, EveryHours: fptr(100), WarnRatio: 0.1, Enabled: true, LastDoneAt: &done}
+	got := Evaluate(task, Clock{Now: time.Now(), Hours: fptr(5000), FirstRunHours: fptr(0)})
+	if got.State != OK || got.HoursLeft != nil || got.Progress != 0 {
+		t.Errorf("status = %+v, want OK with hours trigger skipped", got)
+	}
+}
+
+func TestHoursNeverDoneUnknownFirstRunSkipped(t *testing.T) {
+	task := store.Task{ID: 1, EveryHours: fptr(100), WarnRatio: 0.1, Enabled: true}
+	got := Evaluate(task, Clock{Now: time.Now(), Hours: fptr(5000)})
+	if got.State != OK || got.HoursLeft != nil || got.Progress != 0 {
+		t.Errorf("status = %+v, want OK with hours trigger skipped", got)
 	}
 }
