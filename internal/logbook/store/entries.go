@@ -140,8 +140,19 @@ func nullFloat(p *float64) any {
 	return *p
 }
 
+// execer is satisfied by *sql.DB and *sql.Tx.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 // AddEntry inserts an entry and returns its id. Source defaults to "manual".
 func (s *Store) AddEntry(ctx context.Context, e Entry) (int64, error) {
+	return addEntry(ctx, s.db, e)
+}
+
+func addEntry(ctx context.Context, x execer, e Entry) (int64, error) {
 	if !e.Type.Valid() {
 		return 0, fmt.Errorf("invalid entry type %q", e.Type)
 	}
@@ -155,7 +166,7 @@ func (s *Store) AddEntry(ctx context.Context, e Entry) (int64, error) {
 		return 0, fmt.Errorf("invalid entry source %q", e.Source)
 	}
 	now := time.Now().UTC()
-	res, err := s.db.ExecContext(ctx,
+	res, err := x.ExecContext(ctx,
 		`INSERT INTO entry (at, type, title, notes, cost_cents, by, source, burn_hours_at, hidden, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		ts(e.At), string(e.Type), e.Title, e.Notes, nullInt(e.CostCents), e.By, e.Source,

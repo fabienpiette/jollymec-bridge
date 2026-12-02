@@ -9,19 +9,37 @@ import (
 )
 
 var en = map[string]string{
-	"nav.journal":  "Journal",
-	"nav.parts":    "Parts",
-	"nav.tasks":    "Tasks",
-	"nav.costs":    "Costs",
-	"nav.settings": "Settings",
+	"nav.journal":                   "Journal",
+	"nav.parts":                     "Parts",
+	"nav.tasks":                     "Tasks",
+	"nav.costs":                     "Costs",
+	"nav.settings":                  "Settings",
+	"task.ordinary_service.name":    "Ordinary service",
+	"task.body_cleaning.name":       "Stove body cleaning + flame-breaker",
+	"task.fume_inspection.name":     "Fume inspection cleaning",
+	"task.pellet_tank.name":         "Pellet tank cleaning",
+	"task.pellet_tank.notes":        "Also every 500-1000 kg burnt.",
+	"task.door_gasket.name":         "Door gasket check",
+	"task.technician_service.name":  "Annual technician service",
+	"task.technician_service.notes": "Flue, fume pass, fans, igniter, gaskets, safety devices, glass, gear motor. Obligatory yearly.",
+	"task.chimney_sweep.name":       "Chimney sweep (flue)",
 }
 
 var fr = map[string]string{
-	"nav.journal":  "Journal",
-	"nav.parts":    "Pièces",
-	"nav.tasks":    "Tâches",
-	"nav.costs":    "Coûts",
-	"nav.settings": "Réglages",
+	"nav.journal":                   "Journal",
+	"nav.parts":                     "Pièces",
+	"nav.tasks":                     "Tâches",
+	"nav.costs":                     "Coûts",
+	"nav.settings":                  "Réglages",
+	"task.ordinary_service.name":    "Entretien ordinaire",
+	"task.body_cleaning.name":       "Nettoyage du corps du poêle + brise-flamme",
+	"task.fume_inspection.name":     "Nettoyage de l'inspection des fumées",
+	"task.pellet_tank.name":         "Nettoyage du réservoir à granulés",
+	"task.pellet_tank.notes":        "Aussi tous les 500 à 1000 kg brûlés.",
+	"task.door_gasket.name":         "Contrôle du joint de porte",
+	"task.technician_service.name":  "Entretien annuel par un technicien",
+	"task.technician_service.notes": "Conduit, parcours des fumées, ventilateurs, allumeur, joints, dispositifs de sécurité, vitre, motoréducteur. Obligatoire chaque année.",
+	"task.chimney_sweep.name":       "Ramonage (conduit)",
 }
 
 func table(lang stove.Language) map[string]string {

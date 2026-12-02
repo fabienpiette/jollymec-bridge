@@ -73,6 +73,8 @@ CREATE TABLE task (
     builtin_key       TEXT NULL
 );
 
+CREATE UNIQUE INDEX task_builtin_key ON task (builtin_key) WHERE builtin_key IS NOT NULL;
+
 CREATE TABLE task_done (
     task_id  INTEGER NOT NULL REFERENCES task (id),
     entry_id INTEGER NOT NULL REFERENCES entry (id),
