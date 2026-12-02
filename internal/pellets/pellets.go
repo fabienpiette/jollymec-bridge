@@ -63,7 +63,9 @@ func Rate(c Config, code, power int) float64 {
 	return 0
 }
 
-func burning(code int) bool { return (code >= 6 && code <= 8) || code == 10 }
+// Burning reports whether the stove is burning pellets in a state code
+// (codes 6, 7, 8, 10).
+func Burning(code int) bool { return (code >= 6 && code <= 8) || code == 10 }
 
 const codeOutOfPellets = 12
 
@@ -160,7 +162,7 @@ func (t *Tracker) OnState(code, power int, now time.Time) []Alert {
 		if dt := now.Sub(t.lastAt); dt > 0 && dt <= maxGap {
 			h := dt.Hours()
 			out = append(out, t.consume(Rate(t.cfg, t.lastCode, t.lastPow)*h)...)
-			if burning(t.lastCode) {
+			if Burning(t.lastCode) {
 				out = append(out, t.addHours(h)...)
 			}
 		}
