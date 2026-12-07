@@ -2,6 +2,7 @@
 # Cross-compiles on the build host for every target platform (no emulation).
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 ARG TARGETOS TARGETARCH TARGETVARIANT
+ARG VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -10,7 +11,7 @@ RUN go test ./... && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} \
     go build -trimpath -ldflags="-s -w" -o /jollymec-bridge ./cmd/jollymec-bridge && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} \
-    go build -trimpath -ldflags="-s -w" -o /jollymec-logbook ./cmd/jollymec-logbook && \
+    go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /jollymec-logbook ./cmd/jollymec-logbook && \
     mkdir -p /data && chown 65532:65532 /data
 
 FROM scratch AS logbook

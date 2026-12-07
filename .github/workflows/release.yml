@@ -54,6 +54,8 @@ jobs:
           platforms: linux/amd64,linux/arm64,linux/arm/v7
           target: ${{ matrix.target }}
           push: ${{ env.PUBLISH == 'true' }}
+          build-args: |
+            VERSION=${{ github.ref_name }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
       - name: Show the tags (dry run)
