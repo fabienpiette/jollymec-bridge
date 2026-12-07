@@ -83,6 +83,14 @@ var en = map[string]string{
 	"refill.level":                  "Level set to %s kg",
 	"summary.title":                 "%s h · %s kg · %d alarm(s)",
 	"summary.title.nokg":            "%s h · %d alarm(s)",
+	"attachment.title":              "Attachments",
+	"attachment.none":               "No attachments yet.",
+	"attachment.add":                "Add photos or invoices",
+	"attachment.upload":             "Upload",
+	"attachment.delete":             "Delete",
+	"attachment.too_large":          "File too large (maximum %d MB).",
+	"attachment.type_not_allowed":   "File type not allowed.",
+	"delete":                        "Delete",
 }
 
 var fr = map[string]string{
@@ -159,6 +167,14 @@ var fr = map[string]string{
 	"refill.level":                  "Niveau réglé à %s kg",
 	"summary.title":                 "%s h · %s kg · %d alarme(s)",
 	"summary.title.nokg":            "%s h · %d alarme(s)",
+	"attachment.title":              "Pièces jointes",
+	"attachment.none":               "Aucune pièce jointe.",
+	"attachment.add":                "Ajouter des photos ou des factures",
+	"attachment.upload":             "Envoyer",
+	"attachment.delete":             "Supprimer",
+	"attachment.too_large":          "Fichier trop volumineux (maximum %d Mo).",
+	"attachment.type_not_allowed":   "Type de fichier non autorisé.",
+	"delete":                        "Supprimer",
 }
 
 func table(lang stove.Language) map[string]string {

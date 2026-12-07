@@ -156,10 +156,11 @@ func handleNewEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templater
 			Type:           store.TypeService,
 			ReplaceCurrent: true,
 		},
-		Parts:  partsDisplay,
-		Tasks:  tasksDisplay,
-		IsEdit: false,
-		Errors: nil,
+		Parts:       partsDisplay,
+		Tasks:       tasksDisplay,
+		Attachments: attachmentListData{BasePath: d.BasePath, OwnerKind: "entry"},
+		IsEdit:      false,
+		Errors:      nil,
 	}
 
 	if err := t.renderPage(w, "entry_form.html", data); err != nil {
@@ -188,26 +189,15 @@ func handleViewEntry(w http.ResponseWriter, r *http.Request, d Deps, t *template
 	}
 
 	// Get attachments
-	attachments, err := d.Store.Attachments(ctx, "entry", id)
+	attachmentList, err := buildAttachmentList(ctx, d, "entry", id, true)
 	if err != nil {
 		http.Error(w, "failed to get attachments", http.StatusInternalServerError)
 		return
 	}
 
-	var attachmentsDisplay []attachmentDisplay
-	base := d.BasePath
-	for _, a := range attachments {
-		attachmentsDisplay = append(attachmentsDisplay, attachmentDisplay{
-			ID:       a.ID,
-			Filename: a.Filename,
-			Mime:     a.Mime,
-			Size:     a.Size,
-			URL:      base + "entries/" + strconv.FormatInt(id, 10) + "/attachments/" + strconv.FormatInt(a.ID, 10),
-		})
-	}
-
 	ed := entryToDisplay(entry, d.Loc, d.Lang, d.Currency, d.BasePath)
-	ed.Attachments = attachmentsDisplay
+	ed.Attachments = attachmentList.Attachments
+	ed.AttachmentList = attachmentList
 
 	// Embed both templateData and entryDisplay so their fields are accessible
 	// directly from the template (e.g. .At, .Title, .BasePath).
@@ -319,6 +309,12 @@ func handleEditEntry(w http.ResponseWriter, r *http.Request, d Deps, t *template
 		return
 	}
 
+	attachmentList, err := buildAttachmentList(ctx, d, "entry", id, true)
+	if err != nil {
+		http.Error(w, "failed to get attachments", http.StatusInternalServerError)
+		return
+	}
+
 	data := entryFormData{
 		templateData: newTemplateData(r, d),
 		Entry: entryFormFields{
@@ -333,9 +329,10 @@ func handleEditEntry(w http.ResponseWriter, r *http.Request, d Deps, t *template
 			ReplaceCurrent:   true,
 			CompletedTaskIDs: taskIDs,
 		},
-		Parts:  partsDisplay,
-		Tasks:  tasksDisplay,
-		IsEdit: true,
+		Parts:       partsDisplay,
+		Tasks:       tasksDisplay,
+		Attachments: attachmentList,
+		IsEdit:      true,
 	}
 
 	if err := t.renderPage(w, "entry_form.html", data); err != nil {
@@ -694,11 +691,21 @@ func handleCreateEntryWithErrors(w http.ResponseWriter, r *http.Request, d Deps,
 		tasksDisplay = append(tasksDisplay, taskDisplay{ID: task.ID, Name: task.Name, BuiltinKey: task.BuiltinKey})
 	}
 
+	attachmentList := attachmentListData{BasePath: d.BasePath, OwnerKind: "entry"}
+	if isEdit && fields.ID > 0 {
+		attachmentList, err = buildAttachmentList(ctx, d, "entry", fields.ID, true)
+		if err != nil {
+			http.Error(w, "failed to get attachments", http.StatusInternalServerError)
+			return
+		}
+	}
+
 	data := entryFormData{
 		templateData: newTemplateData(r, d),
 		Entry:        fields,
 		Parts:        partsDisplay,
 		Tasks:        tasksDisplay,
+		Attachments:  attachmentList,
 		IsEdit:       isEdit,
 		Errors:       errors,
 	}

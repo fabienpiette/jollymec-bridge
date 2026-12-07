@@ -1,0 +1,46 @@
+{{ define "attachments" }}
+<div id="attachments" class="entry-attachments">
+  <h3>{{ t "attachment.title" }}</h3>
+  {{ if .Attachments }}
+  <ul class="attachment-list">
+    {{ range .Attachments }}
+    <li class="attachment">
+      {{ if hasPrefix .Mime "image/" }}
+      <a href="{{ .URL }}" target="_blank" rel="noopener">
+        <img src="{{ .URL }}" alt="{{ .Filename }}" loading="lazy" decoding="async">
+      </a>
+      {{ else }}
+      <a href="{{ .URL }}" target="_blank" rel="noopener">{{ .Filename }}</a>
+      {{ end }}
+      <span class="attachment-meta">{{ .Filename }} ({{ .Mime }}, {{ .Size }} bytes)</span>
+      <form method="POST" action="{{ url $.BasePath "attachments" }}/{{ .ID }}/delete" class="form-inline"
+            hx-post="{{ url $.BasePath "attachments" }}/{{ .ID }}/delete"
+            hx-target="#attachments" hx-swap="outerHTML">
+        <input type="hidden" name="owner_kind" value="{{ $.OwnerKind }}">
+        <input type="hidden" name="owner_id" value="{{ $.OwnerID }}">
+        <button type="submit" class="btn btn-small btn-danger" hx-disabled-elt="this">{{ t "attachment.delete" }}</button>
+      </form>
+    </li>
+    {{ end }}
+  </ul>
+  {{ else }}
+  <p class="empty">{{ t "attachment.none" }}</p>
+  {{ end }}
+
+  {{ if .Error }}<p class="error" role="alert">{{ .Error }}</p>{{ end }}
+
+  {{ if .CanUpload }}
+  <form method="POST" action="{{ url .BasePath "attachments" }}" enctype="multipart/form-data"
+        hx-post="{{ url .BasePath "attachments" }}" hx-target="#attachments" hx-swap="outerHTML"
+        hx-encoding="multipart/form-data" hx-disabled-elt="find button">
+    <input type="hidden" name="owner_kind" value="{{ .OwnerKind }}">
+    <input type="hidden" name="owner_id" value="{{ .OwnerID }}">
+    <div class="form-group">
+      <label for="attachments-file">{{ t "attachment.add" }}</label>
+      <input type="file" name="file" id="attachments-file" multiple accept="image/*,application/pdf">
+    </div>
+    <button type="submit" class="btn btn-primary">{{ t "attachment.upload" }}</button>
+  </form>
+  {{ end }}
+</div>
+{{ end }}

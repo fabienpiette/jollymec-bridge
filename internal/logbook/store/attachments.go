@@ -51,12 +51,18 @@ func detectMime(head []byte) string {
 	return ""
 }
 
+// isBidiControl reports whether r is a Unicode bidi formatting control that
+// could be used to spoof a filename in the browser.
+func isBidiControl(r rune) bool {
+	return (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069)
+}
+
 func sanitizeFilename(name string) string {
 	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
 		name = name[i+1:]
 	}
 	name = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || isBidiControl(r) {
 			return -1
 		}
 		return r
@@ -87,7 +93,25 @@ func scanAttachment(r rowScanner) (Attachment, error) {
 	return a, nil
 }
 
+// validSHA256 accepts only the lowercase hex digests this store writes. It
+// also makes the path helper safe against traversal through a corrupt row.
+func validSHA256(sha string) bool {
+	if len(sha) != 64 {
+		return false
+	}
+	for i := 0; i < len(sha); i++ {
+		c := sha[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Store) filePath(sha string) (rel, abs string) {
+	if !validSHA256(sha) {
+		return "", ""
+	}
 	rel = filepath.Join("files", sha[:2], sha)
 	return rel, filepath.Join(s.dir, rel)
 }
@@ -170,7 +194,10 @@ func (s *Store) removeIfUnreferenced(ctx context.Context, sha string) error {
 	if n > 0 {
 		return nil
 	}
-	_, abs := s.filePath(sha)
+	rel, abs := s.filePath(sha)
+	if rel == "" {
+		return nil
+	}
 	if err := os.Remove(abs); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -207,10 +234,10 @@ func (s *Store) Attachment(ctx context.Context, id int64) (Attachment, error) {
 
 // OpenAttachment opens the stored file for reading.
 func (s *Store) OpenAttachment(a Attachment) (*os.File, error) {
-	if len(a.SHA256) != 64 {
+	rel, abs := s.filePath(a.SHA256)
+	if rel == "" {
 		return nil, ErrNotFound
 	}
-	_, abs := s.filePath(a.SHA256)
 	return os.Open(abs)
 }
 

@@ -129,8 +129,10 @@ func sameOriginMiddleware(next http.Handler) http.Handler {
 // It wraps r.Body with http.MaxBytesReader and handles *http.MaxBytesError.
 func maxBytesMiddleware(maxBytes int64, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Only limit POST/PUT/PATCH requests which have bodies
-		if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch {
+		// Only limit POST/PUT/PATCH requests which have bodies. Attachment
+		// uploads size their own body because they may carry several files.
+		if (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) &&
+			r.URL.Path != "/attachments" {
 			// Create a MaxBytesReader that limits total body size.
 			// We pass nil for the ResponseWriter so it doesn't write automatically,
 			// allowing handlers to customize the error response.
@@ -189,6 +191,15 @@ func New(d Deps) http.Handler {
 
 	// GET /backup - Streamed tar.gz of the database and attachments
 	mux.Handle("GET /backup", withDeps(d, t, handleBackup))
+
+	// POST /attachments - Upload files for an entry, part or installation
+	mux.Handle("POST /attachments", withDeps(d, t, handleUploadAttachment))
+
+	// POST /attachments/{id}/delete - Delete an attachment
+	mux.Handle("POST /attachments/{id}/delete", withDeps(d, t, handleDeleteAttachment))
+
+	// GET /files/{id} - Serve an attachment's content
+	mux.Handle("GET /files/{id}", withDeps(d, t, handleServeFile))
 
 	// Static assets - use fs.Sub to strip the "static" prefix from the embedded FS
 	// and return 404 for directories
