@@ -359,10 +359,21 @@ func TestIngestLocalHoursWithoutCounters(t *testing.T) {
 	if fr := i.FirstRunHours(); fr == nil || *fr != 0 {
 		t.Fatalf("first run hours = %v", fr)
 	}
-	// Counters take over once known.
+	// Counters take over once known, with offset to keep hours monotonic.
 	handle(t, i, "counters", countersMsg(500, 0, 15), now.Add(80*time.Minute))
-	if h, src := i.Hours(); h == nil || *h != 500 || src != "bridge" {
+	// Hours should continue from local value (26/60) with offset = local - raw
+	// So Hours() = raw + offset = 500 + (26/60 - 500) = 26/60
+	h, src = i.Hours()
+	if h == nil || src != "bridge" {
 		t.Fatalf("hours = %v %q", h, src)
+	}
+	const wantAfterCounters = 26.0 / 60
+	if d := *h - wantAfterCounters; d > 0.001 || d < -0.001 {
+		t.Fatalf("hours after counters = %v, want ≈ %v (monotonic)", *h, wantAfterCounters)
+	}
+	// FirstRunHours should still be 0 (from local)
+	if fr := i.FirstRunHours(); fr == nil || *fr != 0 {
+		t.Fatalf("first run hours = %v, want 0", fr)
 	}
 }
 
@@ -498,4 +509,91 @@ func TestHandleConcurrent(t *testing.T) {
 		}(n)
 	}
 	wg.Wait()
+}
+
+func TestIngestLocalToBridgeHoursContinues(t *testing.T) {
+	s := openStore(t)
+	i := newIngest(s, &recorder{})
+	now := at(2026, 12, 2, 10, 0, 0)
+	handle(t, i, "state", state(7), now)
+	handle(t, i, "state", state(7), now.Add(10*time.Minute))
+	handle(t, i, "state", state(7), now.Add(20*time.Minute))
+	handle(t, i, "state", state(7), now.Add(60*time.Minute))
+	handle(t, i, "state", state(11), now.Add(66*time.Minute))
+	handle(t, i, "counters", countersMsg(500, 0, 15), now.Add(80*time.Minute))
+	h, src := i.Hours()
+	if h == nil || src != "bridge" {
+		t.Fatalf("hours = %v %q", h, src)
+	}
+	const want = 26.0 / 60
+	if d := *h - want; d > 0.001 || d < -0.001 {
+		t.Fatalf("hours = %v, want ≈ %v (local continued)", *h, want)
+	}
+	if fr := i.FirstRunHours(); fr == nil || *fr != 0 {
+		t.Fatalf("first run hours = %v, want 0", fr)
+	}
+	handle(t, i, "counters", countersMsg(501, 0, 15), now.Add(90*time.Minute))
+	h, src = i.Hours()
+	if h == nil || src != "bridge" {
+		t.Fatalf("hours = %v %q", h, src)
+	}
+	const want2 = 1 + 26.0/60
+	if d := *h - want2; d > 0.001 || d < -0.001 {
+		t.Fatalf("hours = %v, want ≈ %v", *h, want2)
+	}
+	if fr := i.FirstRunHours(); fr == nil || *fr != 0 {
+		t.Fatalf("first run hours = %v, want 0", fr)
+	}
+}
+
+func TestIngestEchoWindowExpiry(t *testing.T) {
+	s := openStore(t)
+	r := &recorder{}
+	i := newIngest(s, r)
+	pub := at(2026, 12, 2, 10, 0, 0)
+	i.clock = func() time.Time { return pub }
+	if err := i.PublishServiceDone(); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.msgs) != 1 || r.msgs[0] != "jollymec/"+id+"/set/service done" {
+		t.Fatalf("published %q", r.msgs)
+	}
+	handle(t, i, "set/service", "done", pub.Add(11*time.Second))
+	if n := len(entries(t, s, store.TypeService)); n != 1 {
+		t.Fatalf("service entries after +11s = %d, want 1", n)
+	}
+	r.msgs = nil
+	i2 := newIngest(s, r)
+	i2.clock = func() time.Time { return pub.Add(100 * time.Second) }
+	if err := i2.PublishServiceDone(); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.msgs) != 1 {
+		t.Fatalf("published %q", r.msgs)
+	}
+	handle(t, i2, "set/service", "done", pub.Add(100*time.Second).Add(9*time.Second))
+	if n := len(entries(t, s, store.TypeService)); n != 1 {
+		t.Fatalf("service entries after +9s echo = %d, want 1", n)
+	}
+}
+
+func TestDailySummaryFrenchDecimalComma(t *testing.T) {
+	s, ctx := openStore(t), context.Background()
+	r := &recorder{}
+	frIngest := New(s, Config{ModuleID: id, Lang: stove.French, Loc: paris}, r.publish)
+	if err := s.AddDayStats(ctx, "2026-12-01", 5.2, 8.4); err != nil {
+		t.Fatal(err)
+	}
+	tick(t, frIngest, at(2026, 12, 2, 0, 0, 30))
+	es := entries(t, s, store.TypeSummary)
+	if len(es) != 1 {
+		t.Fatalf("summaries = %d", len(es))
+	}
+	title := es[0].Title
+	if !strings.Contains(title, "5,2") || !strings.Contains(title, "8,4") {
+		t.Errorf("title = %q, want to contain '5,2' and '8,4'", title)
+	}
+	if strings.Contains(title, ".") {
+		t.Errorf("title = %q, should not contain '.' for French", title)
+	}
 }
