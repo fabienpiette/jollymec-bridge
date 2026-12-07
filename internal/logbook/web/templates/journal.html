@@ -1,0 +1,52 @@
+{{ template "layout.html" . }}
+
+{{ define "content" }}
+  {{/* Reminders banner */}}
+  {{ if .Reminders }}
+  <div class="reminders-banner" role="alert">
+    {{ range .Reminders }}
+    <div class="reminder reminder-{{ .State }}">
+      {{ if eq .State "soon" }}
+        {{ t "remind.soon" .TaskName }}
+      {{ else if eq .State "due" }}
+        {{ t "remind.due" .TaskName }}
+      {{ end }}
+    </div>
+    {{ end }}
+  </div>
+  {{ end }}
+
+  <div class="page-header">
+    <h2>{{ t "nav.journal" }}</h2>
+    <a href="{{ url .BasePath "entries/new" }}" class="btn btn-primary">
+      + {{ t "entry.new" }}
+    </a>
+  </div>
+
+  {{/* Filters */}}
+  <form class="filters" hx-get="{{ url .BasePath "entries" }}" hx-trigger="change" hx-target="#entries-list">
+    <input type="search" name="q" placeholder="{{ t "search" }}" value="{{ .Query }}">
+    <select name="type">
+      <option value="">{{ t "all_types" }}</option>
+      <option value="service" {{ if eq .Type "service" }}selected{{ end }}>Service</option>
+      <option value="cleaning" {{ if eq .Type "cleaning" }}selected{{ end }}>Cleaning</option>
+      <option value="repair" {{ if eq .Type "repair" }}selected{{ end }}>Repair</option>
+      <option value="technician" {{ if eq .Type "technician" }}selected{{ end }}>Technician</option>
+      <option value="chimney_sweep" {{ if eq .Type "chimney_sweep" }}selected{{ end }}>Chimney Sweep</option>
+      <option value="refill" {{ if eq .Type "refill" }}selected{{ end }}>Refill</option>
+      <option value="note" {{ if eq .Type "note" }}selected{{ end }}>Note</option>
+    </select>
+  </form>
+
+  {{/* Entries list */}}
+  <div id="entries-list">
+    {{ template "entry_list.html" . }}
+  </div>
+
+  {{/* Load more button */}}
+  {{ if .HasMore }}
+  <button class="btn btn-secondary" hx-get="{{ url .BasePath "entries" }}?cursor={{ .NextCursor }}" hx-target="#entries-list" hx-trigger="click" hx-disabled-elt="this">
+    {{ t "load_more" }}
+  </button>
+  {{ end }}
+{{ end }}

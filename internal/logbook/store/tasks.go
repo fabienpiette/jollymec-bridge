@@ -377,3 +377,22 @@ func (s *Store) SeedStarterTasks(ctx context.Context, lang stove.Language) error
 	}
 	return tx.Commit()
 }
+
+// TaskIDsForEntry returns the task IDs that were completed by the given entry.
+func (s *Store) TaskIDsForEntry(ctx context.Context, entryID int64) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT task_id FROM task_done WHERE entry_id = ?`, entryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}

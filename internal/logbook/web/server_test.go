@@ -1,0 +1,691 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fabienpiette/jollymec-bridge/internal/logbook/store"
+	"github.com/fabienpiette/jollymec-bridge/internal/stove"
+)
+
+func TestMain(m *testing.M) {
+	os.Setenv("TZ", "UTC")
+	os.Exit(m.Run())
+}
+
+func newTestStore(t *testing.T) *store.Store {
+	tmpDir, err := os.MkdirTemp("", "logbook-test-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		os.RemoveAll(tmpDir)
+	})
+
+	s, err := store.Open(tmpDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func testDeps(t *testing.T) Deps {
+	s := newTestStore(t)
+	return Deps{
+		Store:          s,
+		Lang:           stove.English,
+		Loc:            time.UTC,
+		Currency:       "EUR",
+		UserHeader:     "Remote-User",
+		BasePath:       "/",
+		Version:        "test",
+		MaxUploadBytes: 20 * 1024 * 1024, // 20 MB
+		Hours: func() (*float64, string) {
+			h := 100.0
+			return &h, "bridge"
+		},
+		PublishServiceDone: func() error { return nil },
+		Reminders: func(ctx context.Context) ([]ReminderStatus, error) {
+			return nil, nil
+		},
+		Status: func() StatusInfo {
+			return StatusInfo{
+				MQTTConnected: true,
+				BridgeOnline:  true,
+				GotifyEnabled: false,
+				LastMessage:   time.Now(),
+			}
+		},
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+
+	req := httptest.NewRequest("GET", "/", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	// Check security headers
+	csp := w.Header().Get("Content-Security-Policy")
+	if csp == "" {
+		t.Error("missing Content-Security-Policy header")
+	} else if !strings.Contains(csp, "default-src 'self'") {
+		t.Errorf("Content-Security-Policy should contain default-src 'self', got: %s", csp)
+	}
+
+	xcto := w.Header().Get("X-Content-Type-Options")
+	if xcto != "nosniff" {
+		t.Errorf("X-Content-Type-Options should be 'nosniff', got: %s", xcto)
+	}
+
+	rp := w.Header().Get("Referrer-Policy")
+	if rp != "same-origin" {
+		t.Errorf("Referrer-Policy should be 'same-origin', got: %s", rp)
+	}
+}
+
+func TestPostWithoutSameOriginRejected(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+
+	// Test with Origin header mismatch
+	req := httptest.NewRequest("POST", "/entries", strings.NewReader("title=Test"))
+	req.Header.Set("Origin", "http://evil.example")
+	req.Host = "localhost:8080"
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusForbidden {
+		t.Errorf("POST with mismatched Origin should return 403, got: %d", w.Code)
+	}
+
+	// Test with Sec-Fetch-Site: same-origin
+	req = httptest.NewRequest("POST", "/entries", strings.NewReader("title=Test"))
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code == http.StatusForbidden {
+		t.Error("POST with Sec-Fetch-Site: same-origin should not return 403")
+	}
+}
+
+func TestUserHeaderRecorded(t *testing.T) {
+	d := testDeps(t)
+	d.UserHeader = "Remote-User"
+	handler := New(d)
+
+	// Create an entry with user header
+	req := httptest.NewRequest("POST", "/entries", strings.NewReader("title=Test&type=service&at=2024-01-01T12:00"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Remote-User", "Marie")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	// The entry should be created with user = Marie
+	ctx := context.Background()
+	entries, err := d.Store.Entries(ctx, store.EntryFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(entries) == 0 {
+		t.Fatal("expected at least one entry")
+	}
+
+	// The last entry should have By = "Marie"
+	last := entries[0]
+	if last.By != "Marie" {
+		t.Errorf("expected By = 'Marie', got: %s", last.By)
+	}
+}
+
+func TestUserHeaderEmpty(t *testing.T) {
+	d := testDeps(t)
+	d.UserHeader = "" // Empty disables user header
+	handler := New(d)
+
+	req := httptest.NewRequest("POST", "/entries", strings.NewReader("title=Test2&type=service&at=2024-01-01T12:00"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	ctx := context.Background()
+	entries, err := d.Store.Entries(ctx, store.EntryFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(entries) > 0 {
+		last := entries[0]
+		if last.By != "" {
+			t.Errorf("expected empty By when UserHeader is empty, got: %s", last.By)
+		}
+	}
+}
+
+func TestBasePath(t *testing.T) {
+	// Test with custom base path
+	tmpDir, err := os.MkdirTemp("", "logbook-test-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	s, err := store.Open(tmpDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	d := Deps{
+		Store:              s,
+		Lang:               stove.English,
+		Loc:                time.UTC,
+		Currency:           "EUR",
+		UserHeader:         "Remote-User",
+		BasePath:           "/logbook/",
+		Version:            "test",
+		MaxUploadBytes:     20 * 1024 * 1024,
+		Hours:              func() (*float64, string) { h := 100.0; return &h, "bridge" },
+		PublishServiceDone: func() error { return nil },
+		Reminders:          func(ctx context.Context) ([]ReminderStatus, error) { return nil, nil },
+		Status:             func() StatusInfo { return StatusInfo{MQTTConnected: true} },
+	}
+	handler := New(d)
+
+	// Test that /logbook/entries is served
+	req := httptest.NewRequest("GET", "/logbook/entries", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Errorf("GET /logbook/entries should return 200, got: %d", w.Code)
+	}
+
+	// Check that links in HTML contain /logbook/
+	body := w.Body.String()
+	if !strings.Contains(body, "/logbook/") {
+		t.Error("HTML should contain /logbook/ base path in links")
+	}
+}
+
+func TestHealthz(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+
+	req := httptest.NewRequest("GET", "/healthz", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Errorf("GET /healthz should return 200, got: %d", w.Code)
+	}
+
+	if w.Body.String() != "ok" {
+		t.Errorf("GET /healthz should return 'ok', got: %s", w.Body.String())
+	}
+}
+
+func TestJournalRenders(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+
+	// Add a test entry
+	ctx := context.Background()
+	entryID, err := d.Store.AddEntry(ctx, store.Entry{
+		At:     time.Now().In(time.UTC),
+		Type:   store.TypeService,
+		Title:  "Test Entry",
+		Notes:  "Test notes",
+		Source: "manual",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest("GET", "/", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	_ = entryID
+
+	if w.Code != http.StatusOK {
+		t.Errorf("GET / should return 200, got: %d", w.Code)
+	}
+
+	body := w.Body.String()
+
+	// Check for Journal label (English)
+	if !strings.Contains(body, "Journal") {
+		t.Error("HTML should contain 'Journal' label")
+	}
+}
+
+func TestEntriesPartialForHX(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+
+	req := httptest.NewRequest("GET", "/entries", nil)
+	req.Header.Set("HX-Request", "true")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Errorf("GET /entries with HX-Request should return 200, got: %d", w.Code)
+	}
+
+	body := w.Body.String()
+
+	// Should not contain <html> tag
+	if strings.Contains(body, "<html") {
+		t.Error("HTMX partial should not contain <html> tag")
+	}
+}
+
+func TestDeleteAutoEntryHidden(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+
+	ctx := context.Background()
+
+	// Add an auto entry (alarm)
+	autoID, err := d.Store.AddEntry(ctx, store.Entry{
+		At:     time.Now().In(time.UTC),
+		Type:   store.TypeAlarm,
+		Title:  "Test Alarm",
+		Source: "auto",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Try to delete it - should return 400
+	req := httptest.NewRequest("POST", "/entries/"+strconv.FormatInt(autoID, 10)+"/delete", nil)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("DELETE auto entry should return 400, got: %d", w.Code)
+	}
+
+	// Hide it instead
+	req = httptest.NewRequest("POST", "/entries/"+strconv.FormatInt(autoID, 10)+"/hide", nil)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Errorf("HIDE auto entry should return 200, got: %d", w.Code)
+	}
+
+	// Check that it's hidden
+	entry, err := d.Store.Entry(ctx, autoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !entry.Hidden {
+		t.Error("entry should be hidden")
+	}
+}
+
+func TestEscapesUserContent(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+
+	ctx := context.Background()
+
+	// Add entry with script in title
+	_, err := d.Store.AddEntry(ctx, store.Entry{
+		At:     time.Now().In(time.UTC),
+		Type:   store.TypeService,
+		Title:  "<script>alert('xss')</script>",
+		Source: "manual",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Get the journal page
+	req := httptest.NewRequest("GET", "/", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	body := w.Body.String()
+
+	// Should escape the script tag
+	if strings.Contains(body, "<script>alert") {
+		t.Error("User content should be escaped, found unescaped script tag")
+	}
+
+	// Should contain the escaped version
+	if !strings.Contains(body, "&lt;script&gt;") {
+		t.Error("User content should be HTML-escaped")
+	}
+}
+
+func TestCreateEntryWithCostAndFiles(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+
+	// Create a multipart form with a file
+	body := `--boundary
+
+Content-Disposition: form-data; name="title"
+
+Test Entry
+--boundary
+
+Content-Disposition: form-data; name="type"
+
+service
+--boundary
+
+Content-Disposition: form-data; name="at"
+
+2024-01-01T12:00
+--boundary
+
+Content-Disposition: form-data; name="cost"
+
+38,00
+--boundary
+
+Content-Disposition: form-data; name="files"; filename="test.jpg"
+Content-Type: image/jpeg
+
+fake image data
+--boundary--
+`
+
+	req := httptest.NewRequest("POST", "/entries", strings.NewReader(body))
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=boundary")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	// Should redirect to the new entry
+	if w.Code != http.StatusSeeOther {
+		t.Errorf("POST /entries should redirect, got: %d", w.Code)
+	}
+
+	// Check location header
+	location := w.Header().Get("Location")
+	if !strings.HasPrefix(location, "/entries/") {
+		t.Errorf("redirect location should be /entries/<id>, got: %s", location)
+	}
+
+	// Parse the ID from location
+	path := strings.TrimPrefix(location, "/entries/")
+	id, err := strconv.Atoi(path)
+	if err != nil {
+		t.Fatal("could not parse entry ID from location")
+	}
+
+	// Check the entry
+	ctx := context.Background()
+	entry, err := d.Store.Entry(ctx, int64(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Check cost
+	if entry.CostCents == nil {
+		t.Error("entry should have cost")
+	} else if *entry.CostCents != 3800 {
+		t.Errorf("expected cost 3800 cents, got: %d", *entry.CostCents)
+	}
+
+	// Check attachments
+	attachments, err := d.Store.Attachments(ctx, "entry", int64(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(attachments) != 1 {
+		t.Errorf("expected 1 attachment, got: %d", len(attachments))
+	}
+}
+
+func TestCreateEntryValidationKeepsValues(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+
+	// Try to create an entry without title
+	body := `title=&notes=Test%20notes&type=service&at=2024-01-01T12:00&cost=10,00`
+
+	req := httptest.NewRequest("POST", "/entries", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	// Should return 422 with the form re-rendered
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("POST /entries without title should return 422, got: %d", w.Code)
+	}
+
+	bodyStr := w.Body.String()
+
+	// Should keep the notes value
+	if !strings.Contains(bodyStr, "Test notes") {
+		t.Error("form should keep notes value on validation error")
+	}
+}
+
+func TestServiceTaskDonePublishes(t *testing.T) {
+	d := testDeps(t)
+
+	published := false
+	d.PublishServiceDone = func() error {
+		published = true
+		return nil
+	}
+
+	handler := New(d)
+
+	ctx := context.Background()
+
+	// Create the ordinary_service task with an interval and warn_ratio
+	days := 365
+	taskID, err := d.Store.AddTask(ctx, store.Task{
+		Name:       "Ordinary Service",
+		BuiltinKey: "ordinary_service",
+		EveryDays:  &days,
+		WarnRatio:  0.1,
+		Enabled:    true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Create an entry and mark the task as done
+	body := `--boundary
+
+Content-Disposition: form-data; name="title"
+
+Test Service
+--boundary
+
+Content-Disposition: form-data; name="type"
+
+service
+--boundary
+
+Content-Disposition: form-data; name="at"
+
+2024-01-01T12:00
+--boundary
+
+Content-Disposition: form-data; name="task_` + strconv.FormatInt(taskID, 10) + `"
+
+on
+--boundary--
+`
+
+	req := httptest.NewRequest("POST", "/entries", strings.NewReader(body))
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=boundary")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	// PublishServiceDone should have been called
+	if !published {
+		t.Error("PublishServiceDone should have been called")
+	}
+}
+
+func TestEntryInstallsPartAndCompletesTask(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+
+	ctx := context.Background()
+
+	// Create a part
+	partID, err := d.Store.AddPart(ctx, store.Part{
+		Name: "Test Part",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Create a task for this part with an interval
+	days := 30
+	taskID, err := d.Store.AddTask(ctx, store.Task{
+		Name:      "Test Task",
+		PartID:    &partID,
+		EveryDays: &days,
+		WarnRatio: 0.1,
+		Enabled:   true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Create an entry with part installation and task completion
+	body := `--boundary
+
+Content-Disposition: form-data; name="title"
+
+Test Entry
+--boundary
+
+Content-Disposition: form-data; name="type"
+
+service
+--boundary
+
+Content-Disposition: form-data; name="at"
+
+2024-01-01T12:00
+--boundary
+
+Content-Disposition: form-data; name="part_id"
+
+` + strconv.FormatInt(partID, 10) + `
+--boundary
+
+Content-Disposition: form-data; name="part_price"
+
+100,00
+--boundary
+
+Content-Disposition: form-data; name="replace_current"
+
+on
+--boundary
+
+Content-Disposition: form-data; name="task_` + strconv.FormatInt(taskID, 10) + `"
+
+on
+--boundary--
+`
+
+	req := httptest.NewRequest("POST", "/entries", strings.NewReader(body))
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=boundary")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusSeeOther {
+		t.Errorf("POST /entries should redirect, got: %d", w.Code)
+	}
+
+	// Parse entry ID from location
+	location := w.Header().Get("Location")
+	path := strings.TrimPrefix(location, "/entries/")
+	entryID, err := strconv.Atoi(path)
+	if err != nil {
+		t.Fatal("could not parse entry ID from location")
+	}
+
+	// Check that the installation was created
+	installations, err := d.Store.InstallationsForEntry(ctx, int64(entryID))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(installations) != 1 {
+		t.Errorf("expected 1 installation, got: %d", len(installations))
+	} else if installations[0].PartID != partID {
+		t.Errorf("expected part_id %d, got: %d", partID, installations[0].PartID)
+	}
+
+	// Check that the task was marked done
+	task, err := d.Store.Task(ctx, int64(taskID))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if task.LastDoneAt == nil {
+		t.Error("task LastDoneAt should be set")
+	}
+}
+
+func TestJournalRendersFrench(t *testing.T) {
+	d := testDeps(t)
+	d.Lang = stove.French
+	handler := New(d)
+
+	// Add a test entry
+	ctx := context.Background()
+	_, err := d.Store.AddEntry(ctx, store.Entry{
+		At:     time.Now().In(time.UTC),
+		Type:   store.TypeService,
+		Title:  "Test Entry",
+		Source: "manual",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest("GET", "/", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Errorf("GET / should return 200, got: %d", w.Code)
+	}
+
+	body := w.Body.String()
+
+	// Check for Journal label (French)
+	if !strings.Contains(body, "Journal") {
+		t.Error("HTML should contain 'Journal' label in French")
+	}
+
+	// Check html lang attribute
+	if !strings.Contains(body, `lang="fr"`) {
+		t.Error("HTML should have lang=\"fr\" for French")
+	}
+}

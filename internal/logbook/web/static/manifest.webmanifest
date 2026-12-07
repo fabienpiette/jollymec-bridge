@@ -1,0 +1,13 @@
+{
+  "name": "JollyMec Logbook",
+  "short_name": "Logbook",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#1a1a2e",
+  "background_color": "#1a1a2e",
+  "icons": [{
+    "src": "/static/icon.svg",
+    "sizes": "any",
+    "type": "image/svg+xml"
+  }]
+}

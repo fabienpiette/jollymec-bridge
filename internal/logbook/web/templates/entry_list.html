@@ -1,0 +1,37 @@
+{{ range .Entries }}
+<div class="entry {{ if .Hidden }}hidden{{ end }}" id="entry-{{ .ID }}">
+  <div class="entry-header">
+    <span class="entry-date">{{ date .At }}</span>
+    <span class="entry-type">{{ .TypeLabel }}</span>
+    <span class="entry-title">{{ .Title }}</span>
+  </div>
+  {{ if .Notes }}
+  <div class="entry-notes">{{ .Notes }}</div>
+  {{ end }}
+  {{ if .Cost }}
+  <div class="entry-cost">{{ .Cost }}</div>
+  {{ end }}
+  {{ if .BurnHours }}
+  <div class="entry-hours">{{ .BurnHours }} h</div>
+  {{ end }}
+  {{ if .By }}
+  <div class="entry-by">By: {{ .By }}</div>
+  {{ end }}
+  {{ if .Attachments }}
+  <div class="entry-attachments">
+    {{ range .Attachments }}
+    <a href="{{ .URL }}" class="attachment">{{ .Filename }}</a>
+    {{ end }}
+  </div>
+  {{ end }}
+  <div class="entry-actions">
+    <a href="{{ url $.BasePath "entries" }}/{{ .ID }}" class="btn btn-small">View</a>
+    <a href="{{ url $.BasePath "entries" }}/{{ .ID }}/edit" class="btn btn-small">Edit</a>
+    <form method="POST" action="{{ url $.BasePath "entries" }}/{{ .ID }}/hide" style="display: inline;">
+      <button type="submit" class="btn btn-small" hx-post="{{ url $.BasePath "entries" }}/{{ .ID }}/hide" hx-target="#entry-{{ .ID }}" hx-swap="outerHTML">
+        {{ if .Hidden }}Show{{ else }}Hide{{ end }}
+      </button>
+    </form>
+  </div>
+</div>
+{{ end }}
