@@ -240,6 +240,11 @@ task done in the UI, the logbook writes the entry, then publishes
   first start in December with no history shows the task `due` (no record of
   a visit this season) and the user can set "last done" to clear it. These
   tasks ignore `every_*` and heating days.
+  **Late visits (confirmed by the owner, 2026-12-07):** a visit in the
+  6 months after a deadline D, that is in (D, D + 6 months], is a late
+  visit for D: it clears the task for the winter that D opened, not for the
+  next deadline. A visit later than D + 6 months counts for the next
+  deadline. A second visit in a season already covered changes nothing.
 - States: `ok`, `soon` (within `warn_ratio` of the interval; 30 days for
   seasonal tasks), `due`, `overdue` (builder may drop if not useful).
 - Checked every 10 min and on each `burn_hours_total` change.
