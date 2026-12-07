@@ -1,0 +1,92 @@
+{{ define "content" }}
+<form method="post" action="{{ if .IsEdit }}{{ url .BasePath "tasks" }}/{{ .Task.ID }}{{ else }}{{ url .BasePath "tasks" }}{{ end }}">
+  <div class="form-group">
+    <label for="name">{{ t "tasks.name" }}</label>
+    <input type="text" id="name" name="name" value="{{ .Task.Name }}" required>
+    {{ if .Errors.name }}<span class="error">{{ .Errors.name }}</span>{{ end }}
+  </div>
+
+  <div class="form-group">
+    <label for="notes">{{ t "tasks.notes" }}</label>
+    <textarea id="notes" name="notes">{{ .Task.Notes }}</textarea>
+  </div>
+
+  <fieldset class="form-section">
+    <legend>{{ t "tasks.trigger" }}</legend>
+
+    <div class="form-group">
+      <label for="every_hours">{{ t "tasks.every_hours_label" }}</label>
+      <input type="text" id="every_hours" name="every_hours" value="{{ .Task.EveryHours }}" inputmode="decimal">
+      {{ if .Errors.every_hours }}<span class="error">{{ .Errors.every_hours }}</span>{{ end }}
+    </div>
+
+    <div class="form-group">
+      <label for="every_days">{{ t "tasks.every_days_label" }}</label>
+      <input type="number" id="every_days" name="every_days" value="{{ .Task.EveryDays }}" min="1">
+      {{ if .Errors.every_days }}<span class="error">{{ .Errors.every_days }}</span>{{ end }}
+    </div>
+
+    <div class="form-group">
+      <label>
+        <input type="checkbox" name="heating_days_only" {{ if .Task.HeatingDaysOnly }}checked{{ end }}>
+        {{ t "tasks.heating_days_only" }}
+      </label>
+    </div>
+
+    <div class="form-group">
+      <label for="season_deadline">{{ t "tasks.season_deadline" }}</label>
+      <input type="text" id="season_deadline" name="season_deadline" value="{{ .Task.SeasonDeadline }}" placeholder="10-01">
+      {{ if .Errors.season_deadline }}<span class="error">{{ .Errors.season_deadline }}</span>{{ end }}
+    </div>
+
+    {{ if .Errors.trigger }}<span class="error">{{ .Errors.trigger }}</span>{{ end }}
+    {{ if .Errors.form }}<span class="error">{{ .Errors.form }}</span>{{ end }}
+  </fieldset>
+
+  <div class="form-group">
+    <label for="warn_ratio">{{ t "tasks.warn_ratio" }}</label>
+    <input type="text" id="warn_ratio" name="warn_ratio" value="{{ .Task.WarnRatio }}" inputmode="decimal">
+    {{ if .Errors.warn_ratio }}<span class="error">{{ .Errors.warn_ratio }}</span>{{ end }}
+  </div>
+
+  <div class="form-group">
+    <label for="part_id">{{ t "tasks.part" }}</label>
+    <select id="part_id" name="part_id">
+      <option value="">{{ t "tasks.no_part" }}</option>
+      {{ range .Parts }}
+      <option value="{{ .ID }}" {{ if eq .ID $.Task.PartID }}selected{{ end }}>{{ .Name }}{{ if .Reference }} ({{ .Reference }}){{ end }}</option>
+      {{ end }}
+    </select>
+  </div>
+
+  <fieldset class="form-section">
+    <legend>{{ t "tasks.last_done_at" }}</legend>
+
+    <div class="form-group">
+      <label for="last_done_at">{{ t "tasks.last_done_at" }}</label>
+      <input type="datetime-local" id="last_done_at" name="last_done_at" value="{{ .Task.LastDoneAt }}">
+      {{ if .Errors.last_done_at }}<span class="error">{{ .Errors.last_done_at }}</span>{{ end }}
+    </div>
+
+    <div class="form-group">
+      <label for="last_done_hours">{{ t "tasks.last_done_hours" }}</label>
+      <input type="text" id="last_done_hours" name="last_done_hours" value="{{ .Task.LastDoneHours }}" inputmode="decimal">
+      {{ if .Errors.last_done_hours }}<span class="error">{{ .Errors.last_done_hours }}</span>{{ end }}
+    </div>
+  </fieldset>
+
+  <div class="form-group">
+    <label>
+      <input type="checkbox" name="enabled" {{ if .Task.Enabled }}checked{{ end }}>
+      {{ t "tasks.enabled" }}
+    </label>
+  </div>
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary" hx-disabled-elt="this">
+      {{ if .IsEdit }}{{ t "save" }}{{ else }}{{ t "create" }}{{ end }}
+    </button>
+    <a href="{{ if .IsEdit }}{{ url .BasePath "tasks" }}/{{ .Task.ID }}{{ else }}{{ url .BasePath "tasks" }}{{ end }}" class="btn btn-secondary">{{ t "cancel" }}</a>
+  </div>
+</form>
+{{ end }}

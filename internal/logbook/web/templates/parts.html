@@ -1,0 +1,26 @@
+{{ define "content" }}
+<div class="page-header">
+  <h2>{{ t "nav.parts" }}</h2>
+  <a href="{{ url .BasePath "parts/new" }}" class="btn btn-primary">+ {{ t "parts.new" }}</a>
+</div>
+
+{{ if .Parts }}
+<ul class="part-list">
+  {{ range .Parts }}
+  <li class="part-card">
+    <a class="part-name" href="{{ url $.BasePath "parts" }}/{{ .ID }}">{{ .Name }}</a>
+    {{ if .Reference }}<span class="part-reference">{{ .Reference }}</span>{{ end }}
+    {{ if .Current }}
+    <div class="part-current">
+      {{ t "parts.in_place_since" .Current.SinceText }} · {{ .Current.AgeText }}
+    </div>
+    {{ else }}
+    <div class="part-current muted">{{ t "parts.not_installed" }}</div>
+    {{ end }}
+  </li>
+  {{ end }}
+</ul>
+{{ else }}
+<p class="empty">{{ t "parts.empty" }}</p>
+{{ end }}
+{{ end }}

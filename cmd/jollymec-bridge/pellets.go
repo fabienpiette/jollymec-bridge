@@ -120,6 +120,20 @@ func (p *pelletHub) level() *float64 {
 	return p.t.Level()
 }
 
+// serviceHours is the burning hours since the last service; false when the
+// estimate is disabled (nil p) or not restored yet.
+func (p *pelletHub) serviceHours() (float64, bool) {
+	if p == nil {
+		return 0, false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.t.Restored() {
+		return 0, false
+	}
+	return p.t.ServiceHours(), true
+}
+
 func fmtKg(v *float64) any {
 	if v == nil {
 		return "unknown"

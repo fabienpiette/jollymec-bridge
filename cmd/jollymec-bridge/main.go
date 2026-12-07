@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -97,16 +98,44 @@ func loadPelletConfig(c *config) error {
 		return v, nil
 	}
 	hopper, err := num("PELLET_HOPPER_KG", "18")
-	if err != nil || hopper == 0 {
-		return err // 0: feature off, the other variables are not read
+	if err != nil {
+		return err
 	}
 	p := pellets.Config{HopperKg: hopper}
-	for _, f := range []struct {
+	type field struct {
 		key, def string
 		dst      *float64
-	}{
+	}
+	// The lifetime counters use these two even with the estimate off.
+	for _, f := range []field{
 		{"PELLET_BAG_KG", "15", &p.BagKg}, {"PELLET_KG_PER_HOUR_MIN", "0.62", &p.MinKgH},
-		{"PELLET_KG_PER_HOUR_MAX", "1.88", &p.MaxKgH}, {"PELLET_LOW_KG", "5", &p.LowKg},
+		{"PELLET_KG_PER_HOUR_MAX", "1.88", &p.MaxKgH},
+	} {
+		if *f.dst, err = num(f.key, f.def); err != nil {
+			return err
+		}
+	}
+	for _, f := range []struct {
+		name string
+		v    float64
+	}{
+		{"PELLET_BAG_KG", p.BagKg},
+		{"PELLET_KG_PER_HOUR_MIN", p.MinKgH},
+		{"PELLET_KG_PER_HOUR_MAX", p.MaxKgH},
+	} {
+		if f.v <= 0 || math.IsNaN(f.v) || math.IsInf(f.v, 0) {
+			return fmt.Errorf("%s must be a number > 0", f.name)
+		}
+	}
+	if p.MinKgH > p.MaxKgH {
+		return fmt.Errorf("PELLET_KG_PER_HOUR_MIN must not exceed PELLET_KG_PER_HOUR_MAX")
+	}
+	if hopper == 0 {
+		c.pellets = p // estimate off: thresholds are not read or validated
+		return nil
+	}
+	for _, f := range []field{
+		{"PELLET_LOW_KG", "5", &p.LowKg},
 		{"PELLET_CRITICAL_KG", "2", &p.CriticalKg}, {"SERVICE_INTERVAL_HOURS", "100", &p.ServiceHours},
 	} {
 		if *f.dst, err = num(f.key, f.def); err != nil {
@@ -213,6 +242,13 @@ func main() {
 			"low_kg", cfg.pellets.LowKg, "critical_kg", cfg.pellets.CriticalKg, "service_hours", cfg.pellets.ServiceHours)
 	}
 
+	// --- Lifetime counters (always on) ---------------------------------------
+	cnt := newCounterHub(cfg.pellets, func(b []byte) {
+		if client != nil && client.IsConnected() {
+			publish(client, ha.CountersTopic(id), true, b)
+		}
+	})
+
 	opts := mqtt.NewClientOptions().
 		AddBroker(cfg.mqttURL).
 		SetClientID("jollymec-bridge-"+id).
@@ -234,6 +270,13 @@ func main() {
 			// then the bridge's own echo, which the tracker ignores.
 			c.Subscribe(ha.PelletsTopic(id), 1, func(_ mqtt.Client, m mqtt.Message) { pel.onRetained(m.Payload()) })
 		}
+		// Saved counters (restored once, then the bridge's own echo). If none
+		// arrives, seed from the service hours; a no-op once restored.
+		c.Subscribe(ha.CountersTopic(id), 1, func(_ mqtt.Client, m mqtt.Message) { cnt.onRetained(m.Payload()) })
+		time.AfterFunc(counterSeedAfter, func() {
+			h, ok := pel.serviceHours()
+			cnt.seedIfUnrestored(h, ok)
+		})
 		c.Subscribe(ha.CommandPrefix(id)+"#", 1, func(_ mqtt.Client, m mqtt.Message) {
 			suffix := strings.TrimPrefix(m.Topic(), ha.CommandPrefix(id))
 			if a, ok, err := ha.ParsePelletCommand(suffix, m.Payload(), cfg.pellets.HopperKg); ok {
@@ -275,6 +318,7 @@ func main() {
 		h.mu.Unlock()
 		notifier.OnState(s)
 		pel.onState(s)
+		cnt.onState(s)
 		if prev == nil || prev.Code != s.Code || prev.Setpoint != s.Setpoint || prev.Power != s.Power {
 			slog.Info("stove", "state", s.Text, "code", s.Code, "room", s.RoomTemp, "setpoint", s.Setpoint, "power", s.Power)
 		}

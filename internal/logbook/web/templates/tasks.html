@@ -1,0 +1,53 @@
+{{ define "content" }}
+<div class="page-header">
+  <h2>{{ t "nav.tasks" }}</h2>
+  <a href="{{ url .BasePath "tasks/new" }}" class="btn btn-primary">+ {{ t "tasks.new" }}</a>
+</div>
+
+{{ if .Groups }}
+{{ range .Groups }}
+<section class="task-group task-group-{{ .State }}">
+  <h3>{{ .Label }}</h3>
+  {{ range .Tasks }}
+  <div class="task-card" id="task-{{ .ID }}">
+    <div class="task-head">
+      <a class="task-name" href="{{ url $.BasePath "tasks" }}/{{ .ID }}">{{ .Name }}</a>
+    </div>
+    <progress value="{{ .Progress }}" max="100">{{ .ProgressLabel }}</progress>
+    <div class="task-meta">
+      <span>{{ .EveryText }}</span>
+      <span>{{ .LastDoneText }}</span>
+      {{ if .DueText }}<span class="task-due">{{ .DueText }}</span>{{ end }}
+    </div>
+    <form method="post" action="{{ url $.BasePath "tasks" }}/{{ .ID }}/done"
+          hx-post="{{ url $.BasePath "tasks" }}/{{ .ID }}/done" class="task-done-form">
+      <input type="text" name="note" placeholder="{{ t "entry.notes" }}">
+      <input type="text" name="cost" placeholder="{{ t "entry.cost" }}" inputmode="decimal">
+      <button type="submit" class="btn btn-primary" hx-disabled-elt="this">{{ t "tasks.mark_done" }}</button>
+    </form>
+  </div>
+  {{ end }}
+</section>
+{{ end }}
+{{ else }}
+<p class="empty">{{ t "tasks.empty" }}</p>
+{{ end }}
+
+<section class="task-suggested">
+  <h3>{{ t "tasks.suggested" }}</h3>
+  <p class="muted">{{ t "tasks.suggested_hint" }}</p>
+  <ul>
+    {{ range .Suggested }}
+    <li>
+      <span>{{ .Name }}</span>
+      {{ if not .Added }}
+      <form method="post" action="{{ url $.BasePath "tasks" }}/suggested" class="form-inline">
+        <input type="hidden" name="key" value="{{ .Key }}">
+        <button type="submit" class="btn btn-secondary btn-small">{{ t "tasks.add" }}</button>
+      </form>
+      {{ end }}
+    </li>
+    {{ end }}
+  </ul>
+</section>
+{{ end }}

@@ -33,6 +33,10 @@ func CommandPrefix(id string) string     { return Base(id) + "/set/" }
 // saved state (see internal/pellets).
 func PelletsTopic(id string) string { return Base(id) + "/pellets" }
 
+// CountersTopic holds the lifetime burning hours and kilograms: retained, it
+// is also the bridge's saved state (see internal/counters).
+func CountersTopic(id string) string { return Base(id) + "/counters" }
+
 var entityNames = map[stove.Language]map[string]string{
 	stove.English: {"power": "Power", "state": "State", "state_code": "State code", "room_temp": "Room temperature",
 		"pellets": "Pellets left", "hours_left": "Hours left", "refill_full": "Hopper full", "refill_bag": "+1 bag",
