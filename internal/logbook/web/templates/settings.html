@@ -1,0 +1,53 @@
+{{ define "content" }}
+  <div class="page-header">
+    <h2>{{ t "nav.settings" }}</h2>
+  </div>
+
+  <section class="panel">
+    <h3>{{ t "settings.connection" }}</h3>
+    <dl class="settings-list">
+      <dt>{{ t "settings.mqtt" }}</dt>
+      <dd><span class="status {{ if .MQTTConnected }}status-ok{{ else }}status-bad{{ end }}">{{ .MQTTStatus }}</span></dd>
+
+      <dt>{{ t "settings.bridge" }}</dt>
+      <dd><span class="status {{ if .BridgeOnline }}status-ok{{ else }}status-bad{{ end }}">{{ .BridgeStatus }}</span></dd>
+
+      <dt>{{ t "settings.gotify" }}</dt>
+      <dd><span class="status {{ if .GotifyEnabled }}status-ok{{ else }}status-off{{ end }}">{{ .GotifyStatus }}</span></dd>
+
+      <dt>{{ t "settings.last_message" }}</dt>
+      <dd>{{ .LastMessage }}</dd>
+    </dl>
+  </section>
+
+  <section class="panel">
+    <h3>{{ t "settings.hours" }}</h3>
+    <dl class="settings-list">
+      <dt>{{ t "settings.hours" }}</dt>
+      <dd>{{ if .HoursKnown }}<strong>{{ .Hours }} h</strong>{{ else }}{{ t "settings.hours.unknown" }}{{ end }}</dd>
+
+      <dt>{{ t "settings.source" }}</dt>
+      <dd class="muted">{{ .HoursSource }}</dd>
+    </dl>
+  </section>
+
+  <section class="panel">
+    <h3>{{ t "settings.storage" }}</h3>
+    <dl class="settings-list">
+      <dt>{{ t "settings.data_dir" }}</dt>
+      <dd><code>{{ .DataDir }}</code></dd>
+
+      <dt>{{ t "settings.data_size" }}</dt>
+      <dd>{{ .DataSize }}</dd>
+
+      <dt>{{ t "settings.version" }}</dt>
+      <dd>{{ if .Version }}{{ .Version }}{{ else }}{{ t "settings.unknown" }}{{ end }}</dd>
+    </dl>
+  </section>
+
+  <section class="panel">
+    <h3>{{ t "settings.backup" }}</h3>
+    <p class="muted">{{ t "settings.backup_hint" }}</p>
+    <a class="btn btn-primary" href="{{ url .BasePath "backup" }}" download>{{ t "settings.backup" }}</a>
+  </section>
+{{ end }}

@@ -1,0 +1,95 @@
+{{ define "content" }}
+  <div class="page-header">
+    <h2>{{ t "nav.costs" }}</h2>
+  </div>
+
+  {{ if .Empty }}
+  <section class="empty-state">
+    <p>{{ t "costs.empty" }}</p>
+    <p class="muted">{{ t "costs.empty_hint" }}</p>
+  </section>
+  {{ else }}
+  <section class="cost-summary">
+    <div class="cost-total">
+      <span>{{ t "costs.total" }}</span>
+      <strong>{{ .Total }}</strong>
+    </div>
+
+    {{ if .Bars }}
+    <svg class="cost-chart" viewBox="0 0 {{ .ChartWidth }} {{ .ChartHeight }}" role="img" aria-label="{{ .AriaLabel }}" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+      {{ range .Bars }}
+      <rect class="cost-bar" x="{{ .X }}" y="{{ .Y }}" width="{{ .Width }}" height="{{ .Height }}" rx="3"></rect>
+      <text class="cost-bar-value" x="{{ .LabelX }}" y="{{ .ValueY }}" text-anchor="middle">{{ .Money }}</text>
+      <text class="cost-bar-year" x="{{ .LabelX }}" y="{{ .YearY }}" text-anchor="middle">{{ .Year }}</text>
+      {{ end }}
+    </svg>
+    {{ end }}
+  </section>
+
+  {{ if .ByYear }}
+  <section class="cost-table-section">
+    <h3>{{ t "costs.by_year" }}</h3>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>{{ t "costs.year" }}</th>
+          <th class="numeric">{{ t "costs.amount" }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{ range .ByYear }}
+        <tr>
+          <td>{{ .Label }}</td>
+          <td class="numeric">{{ .Money }}</td>
+        </tr>
+        {{ end }}
+      </tbody>
+    </table>
+  </section>
+  {{ end }}
+
+  {{ if .ByType }}
+  <section class="cost-table-section">
+    <h3>{{ t "costs.by_type" }}</h3>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>{{ t "costs.type" }}</th>
+          <th class="numeric">{{ t "costs.amount" }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{ range .ByType }}
+        <tr>
+          <td>{{ .Label }}</td>
+          <td class="numeric">{{ .Money }}</td>
+        </tr>
+        {{ end }}
+      </tbody>
+    </table>
+  </section>
+  {{ end }}
+
+  {{ if .ByPart }}
+  <section class="cost-table-section">
+    <h3>{{ t "costs.by_part" }}</h3>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>{{ t "costs.part" }}</th>
+          <th class="numeric">{{ t "costs.amount" }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{ range .ByPart }}
+        <tr>
+          <td>{{ .Label }}</td>
+          <td class="numeric">{{ .Money }}</td>
+        </tr>
+        {{ end }}
+      </tbody>
+    </table>
+  </section>
+  {{ end }}
+  {{ end }}
+{{ end }}

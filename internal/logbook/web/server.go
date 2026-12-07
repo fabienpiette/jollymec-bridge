@@ -181,6 +181,15 @@ func New(d Deps) http.Handler {
 	// POST /entries/{id}/hide - Hide/Unhide entry
 	mux.Handle("POST /entries/{id}/hide", withDeps(d, t, handleHideEntry))
 
+	// GET /costs - Cost report
+	mux.Handle("GET /costs", withDeps(d, t, handleCosts))
+
+	// GET /settings - Status and information
+	mux.Handle("GET /settings", withDeps(d, t, handleSettings))
+
+	// GET /backup - Streamed tar.gz of the database and attachments
+	mux.Handle("GET /backup", withDeps(d, t, handleBackup))
+
 	// Static assets - use fs.Sub to strip the "static" prefix from the embedded FS
 	// and return 404 for directories
 	staticFSSub, err := fs.Sub(staticFS, "static")

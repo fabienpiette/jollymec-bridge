@@ -389,7 +389,33 @@ type tasksData struct {
 // costsData holds data for the costs page.
 type costsData struct {
 	templateData
-	// Will be added later
+	Total       string
+	Empty       bool
+	ByYear      []costLineDisplay
+	ByType      []costLineDisplay
+	ByPart      []costLineDisplay
+	Bars        []costBar
+	ChartWidth  int
+	ChartHeight int
+	AriaLabel   string
+}
+
+// settingsData holds data for the settings page.
+type settingsData struct {
+	templateData
+	MQTTConnected bool
+	MQTTStatus    string
+	BridgeOnline  bool
+	BridgeStatus  string
+	GotifyEnabled bool
+	GotifyStatus  string
+	LastMessage   string
+	HoursKnown    bool
+	Hours         string
+	HoursSource   string
+	DataDir       string
+	DataSize      string
+	Version       string
 }
 
 // Convert entry to display format.
