@@ -137,9 +137,9 @@ func TestLoadConfigPellets(t *testing.T) {
 		t.Fatalf("defaults: %+v %v", c.pellets, err)
 	}
 
-	setEnv(t, map[string]string{"MODULE_ID": "2c3ae8123456", "MQTT_URL": "tcp://b:1883", "PELLET_HOPPER_KG": "0", "PELLET_KG_PER_HOUR_MIN": "9"})
+	setEnv(t, map[string]string{"MODULE_ID": "2c3ae8123456", "MQTT_URL": "tcp://b:1883", "PELLET_HOPPER_KG": "0"})
 	if c, err := loadConfig(); err != nil || c.pellets.HopperKg != 0 {
-		t.Fatalf("disabled: %+v %v (other pellet vars must not be validated)", c.pellets, err)
+		t.Fatalf("disabled: %+v %v", c.pellets, err)
 	}
 
 	for name, kv := range map[string][2]string{
@@ -153,6 +153,38 @@ func TestLoadConfigPellets(t *testing.T) {
 			setEnv(t, with(kv[0], kv[1]))
 			if _, err := loadConfig(); err == nil {
 				t.Fatalf("%s=%s accepted", kv[0], kv[1])
+			}
+		})
+	}
+}
+
+func TestLoadConfigPelletRatesValidatedWhenEstimateOff(t *testing.T) {
+	base := map[string]string{"MODULE_ID": "2c3ae8123456", "MQTT_URL": "tcp://b:1883", "PELLET_HOPPER_KG": "0"}
+	with := func(k, v string) map[string]string {
+		m := map[string]string{}
+		for bk, bv := range base {
+			m[bk] = bv
+		}
+		m[k] = v
+		return m
+	}
+	for name, kv := range map[string][2]string{
+		"min > max":    {"PELLET_KG_PER_HOUR_MIN", "2"},
+		"min zero":     {"PELLET_KG_PER_HOUR_MIN", "0"},
+		"max zero":     {"PELLET_KG_PER_HOUR_MAX", "0"},
+		"min negative": {"PELLET_KG_PER_HOUR_MIN", "-1"},
+		"max negative": {"PELLET_KG_PER_HOUR_MAX", "-1"},
+		"bag zero":     {"PELLET_BAG_KG", "0"},
+		"bag negative": {"PELLET_BAG_KG", "-1"},
+		"min NaN":      {"PELLET_KG_PER_HOUR_MIN", "NaN"},
+		"max inf":      {"PELLET_KG_PER_HOUR_MAX", "Inf"},
+		"bag inf":      {"PELLET_BAG_KG", "+Inf"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setEnv(t, with(kv[0], kv[1]))
+			_, err := loadConfig()
+			if err == nil {
+				t.Fatalf("%s=%s accepted with hopper=0", kv[0], kv[1])
 			}
 		})
 	}
