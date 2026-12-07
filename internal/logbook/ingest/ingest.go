@@ -202,7 +202,7 @@ func (i *Ingest) openAlarm(ctx context.Context, code int, now time.Time) error {
 	if stove.IsAlarm(code) {
 		key = "alarm.advice." + strconv.Itoa(code)
 		if i18n.T(i.cfg.Lang, key) == key {
-			key = "alarm.advice.unknown"
+			key = "alarm.advice.generic"
 		}
 	}
 	h, _, err := i.hours(ctx)
@@ -319,8 +319,23 @@ func (i *Ingest) onCounters(ctx context.Context, payload []byte, now time.Time) 
 			}
 		}
 		changed = dh != 0
-	} else if err := i.setCounterCheckpoints(ctx, raw, kg); err != nil {
-		return false, err
+	} else {
+		// First counters message: check if we have local hours to transition from.
+		local, hasLocal, err := i.getFloat(ctx, kHoursLocal)
+		if err != nil {
+			return false, err
+		}
+		if hasLocal {
+			// Set offset so Hours() = raw + offset = local (continues monotonically).
+			// offset may be negative if raw > local.
+			offset = local - raw
+			if err := i.setFloat(ctx, kHoursOffset, offset); err != nil {
+				return false, err
+			}
+		}
+		if err := i.setCounterCheckpoints(ctx, raw, kg); err != nil {
+			return false, err
+		}
 	}
 	if err := i.setFirstRunHours(ctx, raw+offset); err != nil {
 		return changed, err
@@ -456,6 +471,8 @@ func (i *Ingest) PublishServiceDone() error {
 // Hours returns the burning-hours clock: the bridge's counters (with the
 // reset offset), else the hours integrated locally, else nil.
 func (i *Ingest) Hours() (hours *float64, source string) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
 	h, src, err := i.hours(context.Background())
 	if err != nil {
 		return nil, ""
@@ -485,6 +502,8 @@ func (i *Ingest) hours(ctx context.Context) (*float64, string, error) {
 
 // FirstRunHours is the burning hours when the logbook first knew them, or nil.
 func (i *Ingest) FirstRunHours() *float64 {
+	i.mu.Lock()
+	defer i.mu.Unlock()
 	v, ok, err := i.getFloat(context.Background(), kFirstRunHours)
 	if err != nil || !ok {
 		return nil
@@ -566,9 +585,11 @@ func (i *Ingest) summarize(ctx context.Context, d time.Time) error {
 	if err != nil {
 		return err
 	}
-	title := i18n.T(lang, "summary.title.nokg", st.BurnHours, alarms)
+	h := i18n.Float(lang, st.BurnHours)
+	title := i18n.T(lang, "summary.title.nokg", h, alarms)
 	if st.Kg > 0 {
-		title = i18n.T(lang, "summary.title", st.BurnHours, st.Kg, alarms)
+		kg := i18n.Float(lang, st.Kg)
+		title = i18n.T(lang, "summary.title", h, kg, alarms)
 	}
 	_, err = i.s.AddEntry(ctx, store.Entry{At: at, Type: store.TypeSummary, Title: title, Source: "auto"})
 	return err
