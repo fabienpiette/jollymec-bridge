@@ -1,10 +1,12 @@
 package web
 
 import (
+	"bytes"
 	"embed"
 	"fmt"
 	"html/template"
 	"io"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -115,7 +117,8 @@ func (t *templater) translate(key string, args ...any) string {
 	return i18n.T(t.lang, key, args...)
 }
 
-// url joins the base path with the given path segments.
+// url joins the given path segments and returns an absolute URL.
+// The first argument is typically the base path from templateData.
 func (t *templater) url(paths ...string) string {
 	var parts []string
 	for _, p := range paths {
@@ -125,10 +128,10 @@ func (t *templater) url(paths ...string) string {
 		}
 	}
 	full := strings.Join(parts, "/")
-	if t.basePath == "/" {
-		return "/" + full
+	if full == "" {
+		return "/"
 	}
-	return t.basePath + full
+	return "/" + full
 }
 
 // money formats cents as currency.
@@ -137,10 +140,7 @@ func (t *templater) money(cents *int64) string {
 }
 
 // date formats a time in local timezone.
-func (t *templater) date(tm *time.Time) string {
-	if tm == nil {
-		return ""
-	}
+func (t *templater) date(tm time.Time) string {
 	loc := t.loc
 	if loc == nil {
 		loc = time.Local
@@ -199,11 +199,10 @@ func (t *templater) executeTemplate(w io.Writer, name string, data any) error {
 	return t.templates.ExecuteTemplate(w, name, data)
 }
 
-// renderPage renders a full page with the layout template.
+// renderPageTo renders a full page with the layout template into w.
 // tmpl is the name of the page template (e.g., "entry_form.html")
 // which should have a {{ define "content" }}...{{ end }} section.
-func (t *templater) renderPage(w http.ResponseWriter, tmpl string, data any) error {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+func (t *templater) renderPageTo(w io.Writer, tmpl string, data any) error {
 	// Clone the layout template
 	layoutTmpl := t.templates.Lookup("layout.html")
 	if layoutTmpl == nil {
@@ -227,10 +226,45 @@ func (t *templater) renderPage(w http.ResponseWriter, tmpl string, data any) err
 	return clone.Execute(w, data)
 }
 
-// renderPartial renders a partial template (for HTMX requests).
-func (t *templater) renderPartial(w http.ResponseWriter, tmpl string, data any) error {
+// writeHTML writes an already-rendered buffer with the given status code.
+func writeHTML(w http.ResponseWriter, status int, buf *bytes.Buffer) error {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	return t.render(w, tmpl, data)
+	if status != http.StatusOK {
+		w.WriteHeader(status)
+	}
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+// renderPage renders a full page with the layout template. It renders into a
+// buffer first, so a template failure never produces a half-written 200 page.
+func (t *templater) renderPage(w http.ResponseWriter, tmpl string, data any) error {
+	return t.renderPageStatus(w, http.StatusOK, tmpl, data)
+}
+
+// renderPageStatus renders a page into a buffer and writes it with the given status.
+func (t *templater) renderPageStatus(w http.ResponseWriter, status int, tmpl string, data any) error {
+	var buf bytes.Buffer
+	if err := t.renderPageTo(&buf, tmpl, data); err != nil {
+		return err
+	}
+	return writeHTML(w, status, &buf)
+}
+
+// renderPartial renders a partial template (for HTMX requests) into a buffer.
+func (t *templater) renderPartial(w http.ResponseWriter, tmpl string, data any) error {
+	var buf bytes.Buffer
+	if err := t.render(&buf, tmpl, data); err != nil {
+		return err
+	}
+	return writeHTML(w, http.StatusOK, &buf)
+}
+
+// renderFailure logs a template error and writes a 500 response. Nothing has
+// been written to w when a render function returns an error.
+func renderFailure(w http.ResponseWriter, err error) {
+	slog.Error("template render failed", "err", err)
+	http.Error(w, "internal server error", http.StatusInternalServerError)
 }
 
 // templateData holds common data for all templates.
@@ -241,7 +275,7 @@ type templateData struct {
 	Version   string
 	User      string
 	IsHX      bool
-	Title     string
+	PageTitle string
 	CSRFToken string
 }
 
@@ -254,7 +288,7 @@ func newTemplateData(r *http.Request, d Deps) templateData {
 		Version:   d.Version,
 		User:      contextUser(r),
 		IsHX:      r.Header.Get("HX-Request") == "true",
-		Title:     "JollyMec Logbook",
+		PageTitle: "JollyMec Logbook",
 		CSRFToken: "", // Will be implemented if needed
 	}
 }

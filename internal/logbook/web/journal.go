@@ -116,9 +116,10 @@ func handleJournal(w http.ResponseWriter, r *http.Request, d Deps, t *templater)
 		Year:         0,
 		HasMore:      hasMore,
 	}
+	data.PageTitle = "Journal"
 
 	if err := t.renderPage(w, "journal.html", data); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		renderFailure(w, err)
 	}
 }
 
@@ -195,31 +196,9 @@ func handleEntries(w http.ResponseWriter, r *http.Request, d Deps, t *templater)
 		nextCursor = last.At.Format(time.RFC3339) + "|" + strconv.FormatInt(last.ID, 10)
 	}
 
-	// Build data
-	data := struct {
-		Entries    []entryDisplay
-		HasMore    bool
-		NextCursor string
-		IsHX       bool
-	}{
-		Entries:    entriesDisplay,
-		HasMore:    hasMore,
-		NextCursor: nextCursor,
-		IsHX:       true,
-	}
-
-	// Check if this is an HX request
-	isHX := r.Header.Get("HX-Request") == "true"
-
-	if isHX {
-		if err := t.renderPartial(w, "entry_list.html", data); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
-		return
-	}
-
-	// Full page render
-	pageData := journalData{
+	// Build data. The partial needs the same templateData (BasePath, Lang, ...)
+	// as the full journal page because entry_list.html builds links with it.
+	data := journalData{
 		templateData: newTemplateData(r, d),
 		Query:        r.URL.Query().Get("q"),
 		Type:         r.URL.Query().Get("type"),
@@ -228,8 +207,19 @@ func handleEntries(w http.ResponseWriter, r *http.Request, d Deps, t *templater)
 		HasMore:      hasMore,
 		NextCursor:   nextCursor,
 	}
-	if err := t.renderPage(w, "journal.html", pageData); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+	// Check if this is an HX request
+	if r.Header.Get("HX-Request") == "true" {
+		if err := t.renderPartial(w, "entry_list.html", data); err != nil {
+			renderFailure(w, err)
+		}
+		return
+	}
+
+	// Full page render
+	data.PageTitle = "Journal"
+	if err := t.renderPage(w, "journal.html", data); err != nil {
+		renderFailure(w, err)
 	}
 }
 

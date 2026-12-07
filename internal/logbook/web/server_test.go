@@ -240,10 +240,17 @@ func TestBasePath(t *testing.T) {
 		t.Errorf("GET /logbook/entries should return 200, got: %d", w.Code)
 	}
 
-	// Check that links in HTML contain /logbook/
+	// Check that links in HTML contain /logbook/ exactly once
 	body := w.Body.String()
 	if !strings.Contains(body, "/logbook/") {
 		t.Error("HTML should contain /logbook/ base path in links")
+	}
+	if strings.Contains(body, "/logbook/logbook") {
+		t.Error("base path must appear once, found /logbook/logbook in HTML")
+	}
+	// The stylesheet link must resolve under the base path.
+	if !strings.Contains(body, `href="/logbook/static/style.css"`) {
+		t.Error("stylesheet link should be /logbook/static/style.css")
 	}
 }
 
@@ -302,6 +309,16 @@ func TestEntriesPartialForHX(t *testing.T) {
 	d := testDeps(t)
 	handler := New(d)
 
+	ctx := context.Background()
+	if _, err := d.Store.AddEntry(ctx, store.Entry{
+		At:     time.Now().In(time.UTC),
+		Type:   store.TypeService,
+		Title:  "Partial Entry",
+		Source: "manual",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	req := httptest.NewRequest("GET", "/entries", nil)
 	req.Header.Set("HX-Request", "true")
 	w := httptest.NewRecorder()
@@ -316,6 +333,16 @@ func TestEntriesPartialForHX(t *testing.T) {
 	// Should not contain <html> tag
 	if strings.Contains(body, "<html") {
 		t.Error("HTMX partial should not contain <html> tag")
+	}
+	// The partial must render the entry and its links (BasePath in data).
+	if !strings.Contains(body, "Partial Entry") {
+		t.Error("HTMX partial should contain the entry title")
+	}
+	if !strings.Contains(body, `/entries/`) {
+		t.Error("HTMX partial should contain entry links")
+	}
+	if strings.Contains(body, "template:") {
+		t.Errorf("HTMX partial returned a template error: %s", body)
 	}
 }
 
@@ -811,5 +838,190 @@ func TestUploadTooLargeReturns413(t *testing.T) {
 
 	if w.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("Expected status 413 for too large body, got: %d", w.Code)
+	}
+}
+
+func TestStaticAssets(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+
+	cases := []struct {
+		path      string
+		mediaType string
+	}{
+		{"/static/style.css", "css"},
+		{"/static/htmx.min.js", "javascript"},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest("GET", tc.path, nil)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Errorf("GET %s should return 200, got: %d", tc.path, w.Code)
+			continue
+		}
+		if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, tc.mediaType) {
+			t.Errorf("GET %s content type = %q, want it to contain %q", tc.path, ct, tc.mediaType)
+		}
+		if w.Body.Len() == 0 {
+			t.Errorf("GET %s should return content", tc.path)
+		}
+	}
+
+	// Directory listings are never served, including the static root.
+	// The embedded FS root must be the static/ directory itself, so a doubled
+	// path must not resolve either.
+	for _, path := range []string{"/static/", "/static/static/style.css"} {
+		req := httptest.NewRequest("GET", path, nil)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+
+		if w.Code != http.StatusNotFound {
+			t.Errorf("GET %s should return 404, got: %d", path, w.Code)
+		}
+	}
+}
+
+func TestViewEntryPage(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+
+	ctx := context.Background()
+	id, err := d.Store.AddEntry(ctx, store.Entry{
+		At:     time.Now().In(time.UTC),
+		Type:   store.TypeService,
+		Title:  "View me",
+		Notes:  "Some notes",
+		Source: "manual",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest("GET", "/entries/"+strconv.FormatInt(id, 10), nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /entries/{id} should return 200, got: %d (%s)", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "View me") {
+		t.Error("entry page should contain the entry title")
+	}
+	if strings.Contains(body, "template:") {
+		t.Errorf("entry page returned a template error: %s", body)
+	}
+}
+
+func TestEditEntryMultipart(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+
+	ctx := context.Background()
+	id, err := d.Store.AddEntry(ctx, store.Entry{
+		At:     time.Now().In(time.UTC),
+		Type:   store.TypeService,
+		Title:  "Old title",
+		Source: "manual",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	idStr := strconv.FormatInt(id, 10)
+
+	// The edit page must post to the update route, not to /entries/{id}/edit.
+	req := httptest.NewRequest("GET", "/entries/"+idStr+"/edit", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET edit page should return 200, got: %d", w.Code)
+	}
+	body := w.Body.String()
+	action := `action="/entries/` + idStr + `"`
+	if !strings.Contains(body, action) {
+		t.Fatalf("edit form should contain %s, body:\n%s", action, body)
+	}
+	if strings.Contains(body, "template:") {
+		t.Fatalf("edit page returned a template error: %s", body)
+	}
+
+	// The form is multipart, so the update handler must parse multipart data.
+	req = newMultipartRequest("POST", "/entries/"+idStr, map[string]string{
+		"at":    "2024-01-01T12:00",
+		"type":  "service",
+		"title": "New title",
+		"notes": "Edited notes",
+	}, nil)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("multipart update should redirect, got: %d (%s)", w.Code, w.Body.String())
+	}
+
+	entry, err := d.Store.Entry(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry.Title != "New title" {
+		t.Errorf("entry title = %q, want %q", entry.Title, "New title")
+	}
+	if entry.Notes != "Edited notes" {
+		t.Errorf("entry notes = %q, want %q", entry.Notes, "Edited notes")
+	}
+}
+
+func TestRenderPageTemplateErrorWritesNothing(t *testing.T) {
+	d := testDeps(t)
+	tmpl := newTemplater(d.Lang, d.Currency, d.Loc, d.BasePath, d.Version, templateFS)
+
+	// entry.html needs entry fields; an empty struct makes execution fail.
+	w := httptest.NewRecorder()
+	err := tmpl.renderPage(w, "entry.html", struct{}{})
+	if err == nil {
+		t.Fatal("expected a template execution error")
+	}
+	if w.Body.Len() != 0 {
+		t.Errorf("a failed render must not write a partial body, got %d bytes", w.Body.Len())
+	}
+}
+
+func TestPagesRenderWithoutTemplateErrors(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+
+	ctx := context.Background()
+	id, err := d.Store.AddEntry(ctx, store.Entry{
+		At:     time.Now().In(time.UTC),
+		Type:   store.TypeService,
+		Title:  "Render every page",
+		Source: "manual",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	idStr := strconv.FormatInt(id, 10)
+
+	paths := []string{
+		"/",
+		"/entries",
+		"/entries/new",
+		"/entries/" + idStr,
+		"/entries/" + idStr + "/edit",
+	}
+	for _, path := range paths {
+		req := httptest.NewRequest("GET", path, nil)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Errorf("GET %s should return 200, got: %d", path, w.Code)
+		}
+		if strings.Contains(w.Body.String(), "template:") {
+			t.Errorf("GET %s returned a template error:\n%s", path, w.Body.String())
+		}
 	}
 }

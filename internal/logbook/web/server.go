@@ -6,6 +6,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"net/http"
 	"net/url"
@@ -180,12 +181,17 @@ func New(d Deps) http.Handler {
 	// POST /entries/{id}/hide - Hide/Unhide entry
 	mux.Handle("POST /entries/{id}/hide", withDeps(d, t, handleHideEntry))
 
-	// Static assets - wrap FileServer to return 404 for directories
-	staticHandler := http.FileServer(http.FS(staticFS))
+	// Static assets - use fs.Sub to strip the "static" prefix from the embedded FS
+	// and return 404 for directories
+	staticFSSub, err := fs.Sub(staticFS, "static")
+	if err != nil {
+		panic(fmt.Sprintf("failed to create sub filesystem: %v", err))
+	}
+	staticHandler := http.FileServer(http.FS(staticFSSub))
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Check if the path is a directory
+		// Check if the path is a directory or empty (after StripPrefix)
 		path := r.URL.Path
-		if strings.HasSuffix(path, "/") {
+		if path == "" || strings.HasSuffix(path, "/") {
 			http.NotFound(w, r)
 			return
 		}

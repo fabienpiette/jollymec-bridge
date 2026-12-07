@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
-  <title>{{ .Title }} - JollyMec Logbook</title>
+  <title>{{ .PageTitle }} - JollyMec Logbook</title>
   <link rel="stylesheet" href="{{ url .BasePath "static/style.css" }}">
   <script src="{{ url .BasePath "static/htmx.min.js" }}"></script>
   <link rel="manifest" href="{{ url .BasePath "manifest.webmanifest" }}">
@@ -20,7 +20,7 @@
   </main>
 
   <nav class="nav-bottom">
-    <a href="{{ url .BasePath }}" class="nav-item" {{ if eq .Title "Journal" }}aria-current="page"{{ end }}>
+    <a href="{{ url .BasePath }}" class="nav-item" {{ if eq .PageTitle "Journal" }}aria-current="page"{{ end }}>
       <span>{{ t "nav.journal" }}</span>
     </a>
     <a href="{{ url .BasePath "parts" }}" class="nav-item">

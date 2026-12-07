@@ -163,7 +163,7 @@ func handleNewEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templater
 	}
 
 	if err := t.renderPage(w, "entry_form.html", data); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		renderFailure(w, err)
 	}
 }
 
@@ -209,26 +209,26 @@ func handleViewEntry(w http.ResponseWriter, r *http.Request, d Deps, t *template
 	ed := entryToDisplay(entry, d.Loc, d.Lang, d.Currency, d.BasePath)
 	ed.Attachments = attachmentsDisplay
 
-	isHX := r.Header.Get("HX-Request") == "true"
+	// Embed both templateData and entryDisplay so their fields are accessible
+	// directly from the template (e.g. .At, .Title, .BasePath).
+	data := struct {
+		templateData
+		entryDisplay
+	}{
+		templateData: newTemplateData(r, d),
+		entryDisplay: ed,
+	}
+	data.PageTitle = ed.Title
 
-	if isHX {
-		if err := t.renderPartial(w, "entry.html", ed); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+	if r.Header.Get("HX-Request") == "true" {
+		if err := t.renderPartial(w, "entry.html", data); err != nil {
+			renderFailure(w, err)
 		}
 		return
 	}
 
-	// Full page - render with layout
-	data := struct {
-		templateData
-		Entry entryDisplay
-	}{
-		templateData: newTemplateData(r, d),
-		Entry:        ed,
-	}
-
 	if err := t.renderPage(w, "entry.html", data); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		renderFailure(w, err)
 	}
 }
 
@@ -339,8 +339,50 @@ func handleEditEntry(w http.ResponseWriter, r *http.Request, d Deps, t *template
 	}
 
 	if err := t.renderPage(w, "entry_form.html", data); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		renderFailure(w, err)
 	}
+}
+
+// parseFormValues parses form values from either multipart or urlencoded form
+// data. It returns a map of field names to their first value. Using one helper
+// for both create and update keeps multipart handling consistent.
+func parseFormValues(r *http.Request, maxFormSize int64) (map[string]string, error) {
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		if err := r.ParseMultipartForm(maxFormSize); err != nil {
+			return nil, err
+		}
+		values := make(map[string]string, len(r.MultipartForm.Value))
+		for k, v := range r.MultipartForm.Value {
+			if len(v) > 0 {
+				values[k] = v[0]
+			}
+		}
+		return values, nil
+	}
+
+	if err := r.ParseForm(); err != nil {
+		return nil, err
+	}
+	values := make(map[string]string, len(r.PostForm))
+	for k, v := range r.PostForm {
+		if len(v) > 0 {
+			values[k] = v[0]
+		}
+	}
+	return values, nil
+}
+
+// taskIDsFromForm extracts the completed-task IDs from the task_<id> fields.
+func taskIDsFromForm(values map[string]string) []int64 {
+	var ids []int64
+	for key := range values {
+		if strings.HasPrefix(key, "task_") {
+			if taskID, err := strconv.ParseInt(strings.TrimPrefix(key, "task_"), 10, 64); err == nil {
+				ids = append(ids, taskID)
+			}
+		}
+	}
+	return ids
 }
 
 // handleUpdateEntry updates an entry (POST /entries/{id}).
@@ -370,8 +412,11 @@ func handleUpdateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 		return
 	}
 
-	// Parse form data
-	if err := r.ParseForm(); err != nil {
+	// Parse form data. The edit form is multipart, so this must happen before
+	// any field is read from the request.
+	maxFormSize := d.MaxUploadBytes * 2
+	formValues, err := parseFormValues(r, maxFormSize)
+	if err != nil {
 		// Check for MaxBytesError - return 413
 		if _, ok := err.(*http.MaxBytesError); ok {
 			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
@@ -381,41 +426,38 @@ func handleUpdateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 		return
 	}
 
-	// Parse and validate form fields
-	form := r.Form
-
 	// Parse date/time
-	at, err := parseDateTime(form.Get("at"), d.Loc)
+	at, err := parseDateTime(formValues["at"], d.Loc)
 	if err != nil {
 		http.Error(w, "invalid date: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 
 	// Parse type
-	entryType := store.EntryType(form.Get("type"))
+	entryType := store.EntryType(formValues["type"])
 	if !entryType.Valid() {
 		http.Error(w, "invalid entry type", http.StatusBadRequest)
 		return
 	}
 
 	// Parse cost
-	costCents, err := parseCost(form.Get("cost"), d.Lang)
+	costCents, err := parseCost(formValues["cost"], d.Lang)
 	if err != nil {
 		http.Error(w, "invalid cost: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 
 	// Validate title
-	title := strings.TrimSpace(form.Get("title"))
+	title := strings.TrimSpace(formValues["title"])
 	if title == "" {
 		// Re-render form with errors
-		handleCreateEntryWithErrors(w, r, d, t, entryFormFields{
+		handleCreateEntryWithErrors(w, r, d, t, true, entryFormFields{
 			ID:    id,
-			At:    form.Get("at"),
+			At:    formValues["at"],
 			Type:  entryType,
 			Title: title,
-			Notes: form.Get("notes"),
-			Cost:  form.Get("cost"),
+			Notes: formValues["notes"],
+			Cost:  formValues["cost"],
 		}, map[string]string{"title": "title is required"})
 		return
 	}
@@ -423,15 +465,15 @@ func handleUpdateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 	// Parse part installation
 	var install *store.Installation
 	var replaceCurrent bool
-	if partIDStr := form.Get("part_id"); partIDStr != "" {
+	if partIDStr := formValues["part_id"]; partIDStr != "" {
 		partID, err := strconv.ParseInt(partIDStr, 10, 64)
 		if err == nil && partID > 0 {
-			partPriceCents, err := parseCost(form.Get("part_price"), d.Lang)
+			partPriceCents, err := parseCost(formValues["part_price"], d.Lang)
 			if err != nil {
 				http.Error(w, "invalid part price: "+err.Error(), http.StatusBadRequest)
 				return
 			}
-			replaceCurrent = form.Get("replace_current") == "on"
+			replaceCurrent = formValues["replace_current"] == "on"
 			install = &store.Installation{
 				PartID:      partID,
 				InstalledAt: at,
@@ -441,20 +483,13 @@ func handleUpdateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 	}
 
 	// Parse completed tasks
-	var completedTaskIDs []int64
-	for key := range form {
-		if strings.HasPrefix(key, "task_") {
-			if taskID, err := strconv.ParseInt(strings.TrimPrefix(key, "task_"), 10, 64); err == nil {
-				completedTaskIDs = append(completedTaskIDs, taskID)
-			}
-		}
-	}
+	completedTaskIDs := taskIDsFromForm(formValues)
 
 	// Update the entry
 	entry.At = at
 	entry.Type = entryType
 	entry.Title = title
-	entry.Notes = form.Get("notes")
+	entry.Notes = formValues["notes"]
 	entry.CostCents = costCents
 	entry.By = contextUser(r)
 
@@ -479,42 +514,16 @@ func handleUpdateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 func handleCreateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templater) {
 	ctx := r.Context()
 
-	// Parse form data - check content type first
+	// Parse form data (multipart or urlencoded) through the shared helper.
 	maxFormSize := d.MaxUploadBytes * 2
-	var formValues map[string]string
-
-	contentType := r.Header.Get("Content-Type")
-	if strings.HasPrefix(contentType, "multipart/form-data") {
-		if err := r.ParseMultipartForm(maxFormSize); err != nil {
-			// Check for MaxBytesError - return 413
-			if _, ok := err.(*http.MaxBytesError); ok {
-				http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
-				return
-			}
-			http.Error(w, "invalid multipart form data: "+err.Error(), http.StatusBadRequest)
+	formValues, err := parseFormValues(r, maxFormSize)
+	if err != nil {
+		if _, ok := err.(*http.MaxBytesError); ok {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
 			return
 		}
-		// Get form values from multipart
-		form := r.MultipartForm
-		formValues = make(map[string]string)
-		for k, v := range form.Value {
-			formValues[k] = v[0]
-		}
-	} else {
-		if err := r.ParseForm(); err != nil {
-			// Check for MaxBytesError - return 413
-			if _, ok := err.(*http.MaxBytesError); ok {
-				http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
-				return
-			}
-			http.Error(w, "invalid form data: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		// Get form values from regular form
-		formValues = make(map[string]string)
-		for k, v := range r.Form {
-			formValues[k] = v[0]
-		}
+		http.Error(w, "invalid form data: "+err.Error(), http.StatusBadRequest)
+		return
 	}
 
 	// Parse date/time
@@ -557,40 +566,14 @@ func handleCreateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 
 	// Validate title is required
 	if title == "" {
-		// Get parts and tasks for the form
-		parts, _ := d.Store.Parts(ctx, false)
-		tasks, _ := d.Store.Tasks(ctx)
-
-		var partsDisplay []partDisplay
-		for _, p := range parts {
-			partsDisplay = append(partsDisplay, partDisplay{ID: p.ID, Name: p.Name, Reference: p.Reference})
-		}
-
-		var tasksDisplay []taskDisplay
-		for _, task := range tasks {
-			tasksDisplay = append(tasksDisplay, taskDisplay{ID: task.ID, Name: task.Name, BuiltinKey: task.BuiltinKey})
-		}
-
-		data := entryFormData{
-			templateData: newTemplateData(r, d),
-			Entry: entryFormFields{
-				At:             formValues["at"],
-				Type:           entryType,
-				Title:          title,
-				Notes:          formValues["notes"],
-				Cost:           formValues["cost"],
-				PartID:         0,
-				ReplaceCurrent: replaceCurrent,
-			},
-			Parts:  partsDisplay,
-			Tasks:  tasksDisplay,
-			IsEdit: false,
-			Errors: map[string]string{"title": "title is required"},
-		}
-
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		t.renderPage(w, "entry_form.html", data)
+		handleCreateEntryWithErrors(w, r, d, t, false, entryFormFields{
+			At:             formValues["at"],
+			Type:           entryType,
+			Title:          title,
+			Notes:          formValues["notes"],
+			Cost:           formValues["cost"],
+			ReplaceCurrent: replaceCurrent,
+		}, map[string]string{"title": "title is required"})
 		return
 	}
 
@@ -621,24 +604,7 @@ func handleCreateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 	}
 
 	// Collect task completions first
-	var completedTaskIDs []int64
-	if strings.HasPrefix(contentType, "multipart/form-data") && r.MultipartForm != nil && r.MultipartForm.Value != nil {
-		for key := range r.MultipartForm.Value {
-			if strings.HasPrefix(key, "task_") {
-				if taskID, err := strconv.ParseInt(strings.TrimPrefix(key, "task_"), 10, 64); err == nil {
-					completedTaskIDs = append(completedTaskIDs, taskID)
-				}
-			}
-		}
-	} else {
-		for key := range r.Form {
-			if strings.HasPrefix(key, "task_") {
-				if taskID, err := strconv.ParseInt(strings.TrimPrefix(key, "task_"), 10, 64); err == nil {
-					completedTaskIDs = append(completedTaskIDs, taskID)
-				}
-			}
-		}
-	}
+	completedTaskIDs := taskIDsFromForm(formValues)
 
 	// Handle part installation and task completions
 	// Note: we use the entry's At time for installation
@@ -648,7 +614,7 @@ func handleCreateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 	}
 
 	// Handle file uploads
-	if strings.HasPrefix(contentType, "multipart/form-data") && r.MultipartForm != nil && r.MultipartForm.File != nil {
+	if r.MultipartForm != nil && r.MultipartForm.File != nil {
 		for _, files := range r.MultipartForm.File["files"] {
 			file, err := files.Open()
 			if err != nil {
@@ -674,7 +640,7 @@ func handleCreateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 			if err != nil {
 				// Handle specific error types
 				if errors.Is(err, store.ErrTooLarge) {
-					handleCreateEntryWithErrors(w, r, d, t, entryFormFields{
+					handleCreateEntryWithErrors(w, r, d, t, false, entryFormFields{
 						At:    formValues["at"],
 						Type:  entryType,
 						Title: title,
@@ -683,7 +649,7 @@ func handleCreateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 					}, map[string]string{"files": "file too large"})
 					return
 				} else if errors.Is(err, store.ErrFileType) {
-					handleCreateEntryWithErrors(w, r, d, t, entryFormFields{
+					handleCreateEntryWithErrors(w, r, d, t, false, entryFormFields{
 						At:    formValues["at"],
 						Type:  entryType,
 						Title: title,
@@ -702,7 +668,7 @@ func handleCreateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 }
 
 // handleCreateEntryWithErrors re-renders the form with validation errors.
-func handleCreateEntryWithErrors(w http.ResponseWriter, r *http.Request, d Deps, t *templater, fields entryFormFields, errors map[string]string) {
+func handleCreateEntryWithErrors(w http.ResponseWriter, r *http.Request, d Deps, t *templater, isEdit bool, fields entryFormFields, errors map[string]string) {
 	ctx := r.Context()
 
 	// Get parts and tasks
@@ -733,13 +699,13 @@ func handleCreateEntryWithErrors(w http.ResponseWriter, r *http.Request, d Deps,
 		Entry:        fields,
 		Parts:        partsDisplay,
 		Tasks:        tasksDisplay,
-		IsEdit:       false,
+		IsEdit:       isEdit,
 		Errors:       errors,
 	}
 
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusUnprocessableEntity)
-	t.renderPage(w, "entry_form.html", data)
+	if err := t.renderPageStatus(w, http.StatusUnprocessableEntity, "entry_form.html", data); err != nil {
+		renderFailure(w, err)
+	}
 }
 
 // handleDeleteEntry deletes an entry (POST /entries/{id}/delete).
