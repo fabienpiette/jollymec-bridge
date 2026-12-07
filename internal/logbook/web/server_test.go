@@ -682,3 +682,134 @@ func TestJournalRendersFrench(t *testing.T) {
 		t.Error("HTML should have lang=\"fr\" for French")
 	}
 }
+
+func TestSameOriginCheckStrict(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+
+	// Test with Sec-Fetch-Site: cross-site and no Origin -> should be rejected
+	req := httptest.NewRequest("POST", "/entries", strings.NewReader("title=Test"))
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	// No Origin header
+	req.Host = "localhost:8080"
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusForbidden {
+		t.Errorf("POST with Sec-Fetch-Site: cross-site and no Origin should return 403, got: %d", w.Code)
+	}
+
+	// Test with no Sec-Fetch-Site and no Origin -> should be rejected
+	req = httptest.NewRequest("POST", "/entries", strings.NewReader("title=Test"))
+	// No Sec-Fetch-Site, no Origin
+	req.Host = "localhost:8080"
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusForbidden {
+		t.Errorf("POST with no headers should return 403, got: %d", w.Code)
+	}
+
+	// Test with Sec-Fetch-Site: same-origin -> should be OK
+	req = httptest.NewRequest("POST", "/entries", strings.NewReader("title=Test"))
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code == http.StatusForbidden {
+		t.Error("POST with Sec-Fetch-Site: same-origin should not return 403")
+	}
+
+	// Test with Origin matching host -> should be OK
+	req = httptest.NewRequest("POST", "/entries", strings.NewReader("title=Test"))
+	req.Header.Set("Origin", "http://localhost:8080")
+	req.Host = "localhost:8080"
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code == http.StatusForbidden {
+		t.Error("POST with matching Origin should not return 403")
+	}
+}
+
+func TestNoInlineStyles(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+
+	// Test journal page
+	req := httptest.NewRequest("GET", "/", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	body := w.Body.String()
+	if strings.Contains(body, `style="`) {
+		t.Error("Journal page should not contain inline styles")
+	}
+
+	// Test entries page
+	req = httptest.NewRequest("GET", "/entries", nil)
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	body = w.Body.String()
+	if strings.Contains(body, `style="`) {
+		t.Error("Entries page should not contain inline styles")
+	}
+
+	// Test entry form
+	req = httptest.NewRequest("GET", "/entries/new", nil)
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	body = w.Body.String()
+	if strings.Contains(body, `style="`) {
+		t.Error("Entry form should not contain inline styles")
+	}
+}
+
+func TestParseDateTimeWithLocation(t *testing.T) {
+	// Create a Paris location explicitly
+	loc, err := time.LoadLocation("Europe/Paris")
+	if err != nil {
+		t.Fatalf("failed to load Europe/Paris location: %v", err)
+	}
+
+	// Test parsing "2026-12-02T12:00" in Paris timezone
+	// Should store hour 12 local, not 13
+	parsed, err := parseDateTime("2026-12-02T12:00", loc)
+	if err != nil {
+		t.Fatalf("parseDateTime failed: %v", err)
+	}
+
+	// In Paris (UTC+1 in winter), 12:00 local should be stored as hour 12
+	if parsed.Hour() != 12 {
+		t.Errorf("Expected hour 12 in Paris timezone, got: %d", parsed.Hour())
+	}
+
+	// The location should be Europe/Paris
+	if parsed.Location() == nil {
+		t.Error("Parsed time should have a location")
+	} else if parsed.Location().String() != "Europe/Paris" {
+		t.Errorf("Expected location Europe/Paris, got: %s", parsed.Location().String())
+	}
+}
+
+func TestUploadTooLargeReturns413(t *testing.T) {
+	d := testDeps(t)
+	// Set a small max upload size for testing
+	d.MaxUploadBytes = 100 // 100 bytes
+	handler := New(d)
+
+	// Create a request with a body larger than MaxUploadBytes * 4 + 1
+	// The middleware uses MaxUploadBytes * 4 + 1 as the limit
+	largeBody := strings.Repeat("a", 500) // 500 bytes > 100 * 4 + 1 = 401
+	req := httptest.NewRequest("POST", "/entries", strings.NewReader(largeBody))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("Expected status 413 for too large body, got: %d", w.Code)
+	}
+}

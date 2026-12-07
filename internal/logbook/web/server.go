@@ -6,6 +6,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -62,15 +63,19 @@ func contextUser(r *http.Request) string {
 }
 
 // sameOriginCheck validates the same-origin policy.
+// If Sec-Fetch-Site is present, only "same-origin" or "none" are accepted.
+// If Sec-Fetch-Site is absent, Origin must be present and match r.Host.
 func sameOriginCheck(r *http.Request) bool {
 	// Sec-Fetch-Site header
-	if sf := r.Header.Get("Sec-Fetch-Site"); sf == "same-origin" || sf == "none" {
-		return true
+	if sf := r.Header.Get("Sec-Fetch-Site"); sf != "" {
+		// If Sec-Fetch-Site is present, only accept "same-origin" or "none"
+		// Do NOT fall through to Origin check
+		return sf == "same-origin" || sf == "none"
 	}
-	// Fallback: Origin header must match request host
+	// Sec-Fetch-Site not present: require Origin to be present and match
 	origin := r.Header.Get("Origin")
 	if origin == "" {
-		return true // Same-origin requests may omit Origin
+		return false // Missing Origin is rejected
 	}
 	u, err := url.Parse(origin)
 	if err != nil {
@@ -119,6 +124,21 @@ func sameOriginMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// maxBytesMiddleware limits the request body size to prevent DoS attacks.
+// It wraps r.Body with http.MaxBytesReader and handles *http.MaxBytesError.
+func maxBytesMiddleware(maxBytes int64, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Only limit POST/PUT/PATCH requests which have bodies
+		if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch {
+			// Create a MaxBytesReader that limits total body size.
+			// We pass nil for the ResponseWriter so it doesn't write automatically,
+			// allowing handlers to customize the error response.
+			r.Body = http.MaxBytesReader(nil, r.Body, maxBytes+1)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // New returns the logbook's HTTP handler.
 func New(d Deps) http.Handler {
 	if d.Loc == nil {
@@ -160,8 +180,17 @@ func New(d Deps) http.Handler {
 	// POST /entries/{id}/hide - Hide/Unhide entry
 	mux.Handle("POST /entries/{id}/hide", withDeps(d, t, handleHideEntry))
 
-	// Static assets
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
+	// Static assets - wrap FileServer to return 404 for directories
+	staticHandler := http.FileServer(http.FS(staticFS))
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Check if the path is a directory
+		path := r.URL.Path
+		if strings.HasSuffix(path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		staticHandler.ServeHTTP(w, r)
+	})))
 
 	// Manifest
 	mux.Handle("GET /manifest.webmanifest", withDeps(d, t, handleManifest))
@@ -185,6 +214,10 @@ func New(d Deps) http.Handler {
 
 	// Same-origin check middleware
 	handler = sameOriginMiddleware(handler)
+
+	// Max bytes middleware (must be after security headers but before request processing)
+	// Use a total cap: max upload bytes * 4 to allow multiple files, plus some overhead
+	handler = maxBytesMiddleware(d.MaxUploadBytes*4+1, handler)
 
 	// Strip base path if not empty
 	// Normalize base path: remove trailing slash for StripPrefix to work correctly
@@ -218,6 +251,7 @@ func parseID(name string, r *http.Request) (int64, error) {
 }
 
 // parseCost parses a cost string (with , or . decimal separator) to cents.
+// It rejects negative, NaN, and Inf values, and rounds using math.Round.
 func parseCost(s string, lang stove.Language) (*int64, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -232,8 +266,18 @@ func parseCost(s string, lang stove.Language) (*int64, error) {
 		return nil, fmt.Errorf("invalid cost: %w", err)
 	}
 
-	// Round to cents
-	cents := int64(f*100 + 0.5)
+	// Reject NaN and Inf
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return nil, errors.New("invalid cost: not a valid number")
+	}
+
+	// Reject negative
+	if f < 0 {
+		return nil, errors.New("invalid cost: cannot be negative")
+	}
+
+	// Round to cents using math.Round
+	cents := int64(math.Round(f * 100))
 	return &cents, nil
 }
 
@@ -260,22 +304,26 @@ func formatCost(cents *int64, lang stove.Language, currency string) string {
 }
 
 // parseDateTime parses a date/time string in the format used by the form (YYYY-MM-DDTHH:MM).
+// It uses ParseInLocation to correctly interpret the time in the given location.
 func parseDateTime(s string, loc *time.Location) (time.Time, error) {
 	if s == "" {
 		return time.Time{}, errors.New("empty date")
 	}
-	// Try to parse with and without timezone
+	// Try to parse with and without timezone, using ParseInLocation
 	formats := []string{
 		"2006-01-02T15:04",
 		"2006-01-02T15:04:05",
 		"2006-01-02 15:04",
 		"2006-01-02",
 	}
+	var parseLoc *time.Location
+	if loc != nil {
+		parseLoc = loc
+	} else {
+		parseLoc = time.Local
+	}
 	for _, layout := range formats {
-		if t, err := time.Parse(layout, s); err == nil {
-			if loc != nil {
-				return t.In(loc), nil
-			}
+		if t, err := time.ParseInLocation(layout, s, parseLoc); err == nil {
 			return t, nil
 		}
 	}

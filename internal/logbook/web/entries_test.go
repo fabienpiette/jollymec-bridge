@@ -309,7 +309,7 @@ func TestEntryTypes(t *testing.T) {
 	}
 }
 
-func TestCostParsingEdgeCases(t *testing.T) {
+func TestCostParsing(t *testing.T) {
 	testCases := []struct {
 		input    string
 		lang     stove.Language
@@ -339,5 +339,47 @@ func TestCostParsingEdgeCases(t *testing.T) {
 				t.Errorf("expected %d cents, got %d", tc.expected, *cents)
 			}
 		})
+	}
+}
+
+func TestCostParsingEdgeCases(t *testing.T) {
+	// Test edge cases: negative, NaN, Inf
+	_, err := parseCost("-10.00", stove.English)
+	if err == nil {
+		t.Error("expected error for negative cost")
+	}
+
+	_, err = parseCost("NaN", stove.English)
+	if err == nil {
+		t.Error("expected error for NaN cost")
+	}
+
+	_, err = parseCost("Inf", stove.English)
+	if err == nil {
+		t.Error("expected error for Inf cost")
+	}
+
+	_, err = parseCost("-Inf", stove.English)
+	if err == nil {
+		t.Error("expected error for -Inf cost")
+	}
+
+	// Test rounding with math.Round
+	// 1.235 should round to 124 cents (1.24)
+	cents, err := parseCost("1.235", stove.English)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if *cents != 124 {
+		t.Errorf("expected 124 cents for 1.235, got %d", *cents)
+	}
+
+	// Test rounding 1.234 to 123 cents (1.23)
+	cents, err = parseCost("1.234", stove.English)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if *cents != 123 {
+		t.Errorf("expected 123 cents for 1.234, got %d", *cents)
 	}
 }

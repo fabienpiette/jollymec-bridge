@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/fabienpiette/jollymec-bridge/internal/logbook/ingest"
 	"github.com/fabienpiette/jollymec-bridge/internal/logbook/reminders"
 	"github.com/fabienpiette/jollymec-bridge/internal/logbook/store"
+	"github.com/fabienpiette/jollymec-bridge/internal/logbook/web"
 	"github.com/fabienpiette/jollymec-bridge/internal/notify"
 )
 
@@ -75,11 +77,14 @@ func main() {
 		}
 	}
 
-	// Track MQTT connection state via callbacks
+	// Track MQTT connection state via callbacks with atomic flag
+	var mqttConnected atomic.Bool
 	mqttClient.onConnect = func() {
+		mqttConnected.Store(true)
 		slog.Info("MQTT connected", "broker", cfg.mqttURL)
 	}
 	mqttClient.onConnectionLost = func(err error) {
+		mqttConnected.Store(false)
 		slog.Warn("MQTT connection lost", "err", err)
 	}
 
@@ -107,43 +112,29 @@ func main() {
 		return n
 	}
 
-	// Reminders check with proper debounce using a timer
-	var reminderMu sync.Mutex
-	var reminderTimer *time.Timer
-
-	// doCheckReminders performs the actual reminder check
-	doCheckReminders := func() {
-		// Get current hours
+	// evaluateAll evaluates all tasks for reminders, used by both notifier and web.
+	// It uses the EvaluateAll function from the reminders package.
+	evaluateAll := func(ctx context.Context) ([]reminders.Status, error) {
 		hours, _ := ing.Hours()
 		firstRunHours := ing.FirstRunHours()
 		firstRun, err := s.FirstRun(ctx)
 		if err != nil {
-			slog.Warn("get first run failed", "err", err)
-			return
+			return nil, fmt.Errorf("get first run failed: %w", err)
 		}
+		return reminders.EvaluateAll(ctx, s, hours, firstRunHours, time.Local, firstRun, heatingDaysSince)
+	}
 
-		clock := reminders.Clock{
-			Now:           time.Now(),
-			Hours:         hours,
-			FirstRunHours: firstRunHours,
-			Loc:           time.Local,
-			FirstRun:      firstRun,
-			HeatingDaysSince: func(t time.Time) int {
-				return heatingDaysSince(t)
-			},
-		}
+	// Reminders check with proper debounce using a timer
+	var reminderMu sync.Mutex
+	var reminderTimer *time.Timer
 
-		tasks, err := s.Tasks(ctx)
+	// doCheckReminders performs the actual reminder check using evaluateAll
+	doCheckReminders := func() {
+		statuses, err := evaluateAll(ctx)
 		if err != nil {
-			slog.Warn("get tasks failed", "err", err)
+			slog.Warn("evaluateAll failed", "err", err)
 			return
 		}
-
-		var statuses []reminders.Status
-		for _, task := range tasks {
-			statuses = append(statuses, reminders.Evaluate(task, clock))
-		}
-
 		if err := notifier.Check(ctx, statuses); err != nil {
 			slog.Warn("reminder check failed", "err", err)
 		}
@@ -209,14 +200,52 @@ func main() {
 	}()
 
 	// --- HTTP server -----------------------------------------------------
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("ok"))
+	// Build web handler
+	webHandler := web.New(web.Deps{
+		Store:              s,
+		Lang:               cfg.lang,
+		Loc:                time.Local,
+		Currency:           cfg.currency,
+		UserHeader:         cfg.userHeader,
+		BasePath:           cfg.basePath,
+		Version:            "", // Will be set at build time
+		MaxUploadBytes:     int64(cfg.maxUploadMB) << 20,
+		Hours:              ing.Hours,
+		PublishServiceDone: ing.PublishServiceDone,
+		Reminders: func(ctx context.Context) ([]web.ReminderStatus, error) {
+			statuses, err := evaluateAll(ctx)
+			if err != nil {
+				return nil, err
+			}
+			// Convert reminders.Status to web.ReminderStatus
+			var result []web.ReminderStatus
+			for _, st := range statuses {
+				if st.Task.Enabled && st.State != reminders.OK {
+					result = append(result, web.ReminderStatus{
+						Task:      st.Task,
+						State:     string(st.State),
+						HoursLeft: st.HoursLeft,
+						DaysLeft:  st.DaysLeft,
+						Deadline:  st.Deadline,
+						Progress:  st.Progress,
+					})
+				}
+			}
+			return result, nil
+		},
+		Status: func() web.StatusInfo {
+			return web.StatusInfo{
+				MQTTConnected: mqttConnected.Load(),
+				BridgeOnline:  ing.Status().BridgeOnline,
+				GotifyEnabled: cfg.gotifyURL != "" && cfg.gotifyToken != "",
+				LastMessage:   ing.Status().LastMessage,
+			}
+		},
 	})
 
 	server := &http.Server{
 		Addr:              cfg.listen,
-		Handler:           mux,
+		Handler:           webHandler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

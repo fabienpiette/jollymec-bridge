@@ -27,7 +27,7 @@
   <div class="entry-actions">
     <a href="{{ url $.BasePath "entries" }}/{{ .ID }}" class="btn btn-small">View</a>
     <a href="{{ url $.BasePath "entries" }}/{{ .ID }}/edit" class="btn btn-small">Edit</a>
-    <form method="POST" action="{{ url $.BasePath "entries" }}/{{ .ID }}/hide" style="display: inline;">
+    <form method="POST" action="{{ url $.BasePath "entries" }}/{{ .ID }}/hide" class="form-inline">
       <button type="submit" class="btn btn-small" hx-post="{{ url $.BasePath "entries" }}/{{ .ID }}/hide" hx-target="#entry-{{ .ID }}" hx-swap="outerHTML">
         {{ if .Hidden }}Show{{ else }}Hide{{ end }}
       </button>

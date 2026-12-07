@@ -333,6 +333,11 @@ main {
   margin-top: 0.25rem;
 }
 
+/* Inline form styling - for forms that should display inline */
+.form-inline {
+  display: inline;
+}
+
 /* Responsive */
 @media (max-width: 600px) {
   .filters {

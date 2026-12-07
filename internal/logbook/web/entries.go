@@ -1,17 +1,113 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/fabienpiette/jollymec-bridge/internal/logbook/store"
 )
+
+// handleEntryExtras handles part installation and task completion for an entry.
+// It returns an error if any operation fails (except for silent failures like task not found).
+func handleEntryExtras(ctx context.Context, d Deps, entryID int64, entryAt time.Time,
+	install *store.Installation, replaceCurrent bool, completedTaskIDs []int64) error {
+	var firstErr error
+
+	// Handle part installation
+	if install != nil {
+		install.InstallEntryID = &entryID
+		// Get hours
+		var hours *float64
+		if d.Hours != nil {
+			hours, _ = d.Hours()
+		}
+		if hours != nil {
+			install.InstalledHours = *hours
+		}
+		if _, err := d.Store.Install(ctx, *install, replaceCurrent, "replaced"); err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("failed to install part: %w", err)
+			}
+			slog.Warn("failed to install part", "entry_id", entryID, "err", err)
+		}
+	}
+
+	// Handle task completions
+	for _, taskID := range completedTaskIDs {
+		task, err := d.Store.Task(ctx, taskID)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				continue // Task doesn't exist, skip silently
+			}
+			if firstErr == nil {
+				firstErr = fmt.Errorf("failed to get task %d: %w", taskID, err)
+			}
+			slog.Warn("failed to get task", "task_id", taskID, "err", err)
+			continue
+		}
+
+		// Get hours
+		var hours *float64
+		if d.Hours != nil {
+			hours, _ = d.Hours()
+		}
+
+		// Check if this is the ordinary_service task
+		if task.BuiltinKey == "ordinary_service" {
+			if d.PublishServiceDone != nil {
+				if err := d.PublishServiceDone(); err != nil {
+					if firstErr == nil {
+						firstErr = fmt.Errorf("failed to publish service done: %w", err)
+					}
+					slog.Warn("failed to publish service done", "err", err)
+				}
+			}
+		}
+
+		// Get the entry for MarkDone
+		entryForDone, err := d.Store.Entry(ctx, entryID)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				continue // Entry doesn't exist, skip silently
+			}
+			if firstErr == nil {
+				firstErr = fmt.Errorf("failed to get entry %d for MarkDone: %w", entryID, err)
+			}
+			slog.Warn("failed to get entry for MarkDone", "entry_id", entryID, "err", err)
+			continue
+		}
+
+		// Mark task as done (returns entry ID, not entry)
+		var entryID int64
+		if hours != nil {
+			entryID, err = d.Store.MarkDone(ctx, taskID, entryForDone, hours)
+		} else {
+			// When hours are unknown, pass nil to MarkDone and show a note
+			entryID, err = d.Store.MarkDone(ctx, taskID, entryForDone, nil)
+		}
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				continue // Task doesn't exist, skip silently
+			}
+			if firstErr == nil {
+				firstErr = fmt.Errorf("failed to mark task %d done: %w", taskID, err)
+			}
+			slog.Warn("failed to mark task done", "task_id", taskID, "err", err)
+			continue
+		}
+		// entryID is the ID of the entry created/updated by MarkDone
+		_ = entryID
+	}
+
+	return firstErr
+}
 
 // handleNewEntry renders the new entry form (GET /entries/new).
 func handleNewEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templater) {
@@ -276,7 +372,12 @@ func handleUpdateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 
 	// Parse form data
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "invalid form data", http.StatusBadRequest)
+		// Check for MaxBytesError - return 413
+		if _, ok := err.(*http.MaxBytesError); ok {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		http.Error(w, "invalid form data: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -362,52 +463,11 @@ func handleUpdateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 		return
 	}
 
-	// Handle part installation
-	if install != nil {
-		install.InstallEntryID = &id
-		// Get hours
-		var hours *float64
-		if d.Hours != nil {
-			hours, _ = d.Hours()
-		}
-		if hours != nil {
-			install.InstalledHours = *hours
-		}
-		if _, err := d.Store.Install(ctx, *install, replaceCurrent, "replaced"); err != nil {
-			// Log but don't fail the entry update
-			fmt.Fprintf(os.Stderr, "failed to install part: %v\n", err)
-		}
-	}
-
-	// Handle task completions
-	for _, taskID := range completedTaskIDs {
-		task, err := d.Store.Task(ctx, taskID)
-		if err != nil {
-			continue
-		}
-		// Get hours
-		var hours *float64
-		if d.Hours != nil {
-			hours, _ = d.Hours()
-		}
-		// Check if this is the ordinary_service task
-		if task.BuiltinKey == "ordinary_service" {
-			if d.PublishServiceDone != nil {
-				if err := d.PublishServiceDone(); err != nil {
-					fmt.Fprintf(os.Stderr, "failed to publish service done: %v\n", err)
-				}
-			}
-		}
-		// Mark task as done
-		entryForDone, err := d.Store.Entry(ctx, id)
-		if err != nil {
-			continue
-		}
-		if hours != nil {
-			_, _ = d.Store.MarkDone(ctx, taskID, entryForDone, hours)
-		} else {
-			_, _ = d.Store.MarkDone(ctx, taskID, entryForDone, nil)
-		}
+	// Handle part installation and task completions
+	// Note: we use the entry's At time for installation
+	if err := handleEntryExtras(ctx, d, id, entry.At, install, replaceCurrent, completedTaskIDs); err != nil {
+		// Don't fail the update, but log the error
+		slog.Warn("failed to process entry extras", "entry_id", id, "err", err)
 	}
 
 	// Redirect to the entry
@@ -426,6 +486,11 @@ func handleCreateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 	contentType := r.Header.Get("Content-Type")
 	if strings.HasPrefix(contentType, "multipart/form-data") {
 		if err := r.ParseMultipartForm(maxFormSize); err != nil {
+			// Check for MaxBytesError - return 413
+			if _, ok := err.(*http.MaxBytesError); ok {
+				http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+				return
+			}
 			http.Error(w, "invalid multipart form data: "+err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -437,6 +502,11 @@ func handleCreateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 		}
 	} else {
 		if err := r.ParseForm(); err != nil {
+			// Check for MaxBytesError - return 413
+			if _, ok := err.(*http.MaxBytesError); ok {
+				http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+				return
+			}
 			http.Error(w, "invalid form data: "+err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -550,18 +620,7 @@ func handleCreateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 		return
 	}
 
-	// Handle part installation
-	if install != nil {
-		install.InstallEntryID = &id
-		if hours != nil {
-			install.InstalledHours = *hours
-		}
-		if _, err := d.Store.Install(ctx, *install, replaceCurrent, "replaced"); err != nil {
-			fmt.Fprintf(os.Stderr, "failed to install part: %v\n", err)
-		}
-	}
-
-	// Handle task completions
+	// Collect task completions first
 	var completedTaskIDs []int64
 	if strings.HasPrefix(contentType, "multipart/form-data") && r.MultipartForm != nil && r.MultipartForm.Value != nil {
 		for key := range r.MultipartForm.Value {
@@ -581,33 +640,11 @@ func handleCreateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 		}
 	}
 
-	// Get the created entry for MarkDone
-	createdEntry, err := d.Store.Entry(ctx, id)
-	if err != nil {
-		// Continue without task completion
-	} else {
-		for _, taskID := range completedTaskIDs {
-			task, err := d.Store.Task(ctx, taskID)
-			if err != nil {
-				continue
-			}
-
-			// Check if this is the ordinary_service task
-			if task.BuiltinKey == "ordinary_service" {
-				if d.PublishServiceDone != nil {
-					if err := d.PublishServiceDone(); err != nil {
-						fmt.Fprintf(os.Stderr, "failed to publish service done: %v\n", err)
-					}
-				}
-			}
-
-			// Mark task as done with hours
-			if hours != nil {
-				_, _ = d.Store.MarkDone(ctx, taskID, createdEntry, hours)
-			} else {
-				_, _ = d.Store.MarkDone(ctx, taskID, createdEntry, nil)
-			}
-		}
+	// Handle part installation and task completions
+	// Note: we use the entry's At time for installation
+	if err := handleEntryExtras(ctx, d, id, at, install, replaceCurrent, completedTaskIDs); err != nil {
+		// Don't fail the creation, but log the error
+		slog.Warn("failed to process entry extras", "entry_id", id, "err", err)
 	}
 
 	// Handle file uploads

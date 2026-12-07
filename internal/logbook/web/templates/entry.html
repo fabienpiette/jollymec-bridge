@@ -40,10 +40,10 @@
   
   <div class="entry-actions">
     <a href="{{ url $.BasePath "entries" }}/{{ .ID }}/edit" class="btn btn-primary">Edit</a>
-    <form method="POST" action="{{ url $.BasePath "entries" }}/{{ .ID }}/delete" style="display: inline;">
+    <form method="POST" action="{{ url $.BasePath "entries" }}/{{ .ID }}/delete" class="form-inline">
       <button type="submit" class="btn btn-danger">Delete</button>
     </form>
-    <form method="POST" action="{{ url $.BasePath "entries" }}/{{ .ID }}/hide" style="display: inline;">
+    <form method="POST" action="{{ url $.BasePath "entries" }}/{{ .ID }}/hide" class="form-inline">
       <button type="submit" class="btn btn-secondary">
         {{ if .Hidden }}Show{{ else }}Hide{{ end }}
       </button>
