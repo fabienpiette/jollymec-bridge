@@ -3,6 +3,7 @@
 package reminders
 
 import (
+	"context"
 	"math"
 	"time"
 
@@ -221,4 +222,32 @@ func civilDays(a, b time.Time, loc *time.Location) int {
 	da := time.Date(ay, am, ad, 0, 0, 0, 0, time.UTC)
 	db := time.Date(by, bm, bd, 0, 0, 0, 0, time.UTC)
 	return int(db.Sub(da).Hours() / 24)
+}
+
+// EvaluateAll evaluates all tasks and returns their statuses.
+// It extracts the "build reminders.Clock + Evaluate every task" logic so it can
+// be reused by both the notifier check and the web handler.
+func EvaluateAll(ctx context.Context, s *store.Store, hours, firstRunHours *float64, loc *time.Location, firstRun time.Time, heatingDaysSince func(time.Time) int) ([]Status, error) {
+	clock := Clock{
+		Now:           time.Now(),
+		Hours:         hours,
+		FirstRunHours: firstRunHours,
+		Loc:           loc,
+		FirstRun:      firstRun,
+		HeatingDaysSince: func(t time.Time) int {
+			return heatingDaysSince(t)
+		},
+	}
+
+	tasks, err := s.Tasks(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var statuses []Status
+	for _, task := range tasks {
+		statuses = append(statuses, Evaluate(task, clock))
+	}
+
+	return statuses, nil
 }

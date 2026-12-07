@@ -1,0 +1,93 @@
+{{ define "content" }}
+<form method="POST" {{ if .IsEdit }}action="{{ url .BasePath "entries" }}/{{ .Entry.ID }}"{{ else }}action="{{ url .BasePath "entries" }}"{{ end }} enctype="multipart/form-data" hx-encoding="multipart/form-data">
+  {{ if .IsEdit }}
+  <input type="hidden" name="id" value="{{ .Entry.ID }}">
+  {{ end }}
+  
+  <div class="form-group">
+    <label for="at">{{ t "entry.at" }}</label>
+    <input type="datetime-local" name="at" id="at" value="{{ .Entry.At }}" required>
+  </div>
+  
+  <div class="form-group">
+    <label for="type">{{ t "entry.type" }}</label>
+    <select name="type" id="type" required>
+      <option value="">{{ t "select_type" }}</option>
+      <option value="service" {{ if eq .Entry.Type "service" }}selected{{ end }}>{{ t "type.service" }}</option>
+      <option value="cleaning" {{ if eq .Entry.Type "cleaning" }}selected{{ end }}>{{ t "type.cleaning" }}</option>
+      <option value="repair" {{ if eq .Entry.Type "repair" }}selected{{ end }}>{{ t "type.repair" }}</option>
+      <option value="technician" {{ if eq .Entry.Type "technician" }}selected{{ end }}>{{ t "type.technician" }}</option>
+      <option value="chimney_sweep" {{ if eq .Entry.Type "chimney_sweep" }}selected{{ end }}>{{ t "type.chimney_sweep" }}</option>
+      <option value="refill" {{ if eq .Entry.Type "refill" }}selected{{ end }}>{{ t "type.refill" }}</option>
+      <option value="note" {{ if eq .Entry.Type "note" }}selected{{ end }}>{{ t "type.note" }}</option>
+    </select>
+  </div>
+  
+  <div class="form-group">
+    <label for="title">{{ t "entry.title" }}</label>
+    <input type="text" name="title" id="title" value="{{ .Entry.Title }}" required>
+    {{ if .Errors.title }}<span class="error">{{ .Errors.title }}</span>{{ end }}
+  </div>
+  
+  <div class="form-group">
+    <label for="notes">{{ t "entry.notes" }}</label>
+    <textarea name="notes" id="notes">{{ .Entry.Notes }}</textarea>
+  </div>
+  
+  <div class="form-group">
+    <label for="cost">{{ t "entry.cost" }}</label>
+    <input type="text" name="cost" id="cost" value="{{ .Entry.Cost }}" placeholder="0.00">
+  </div>
+  
+  {{/* Part installation */}}
+  <div class="form-section">
+    <h3>{{ t "entry.part" }}</h3>
+    <div class="form-group">
+      <label for="part_id">{{ t "entry.part_select" }}</label>
+      <select name="part_id" id="part_id">
+        <option value="">{{ t "none" }}</option>
+        {{ range .Parts }}
+        <option value="{{ .ID }}" {{ if eq .ID $.Entry.PartID }}selected{{ end }}>{{ .Name }} ({{ .Reference }})</option>
+        {{ end }}
+      </select>
+    </div>
+    <div class="form-group">
+      <label for="part_price">{{ t "entry.part_price" }}</label>
+      <input type="text" name="part_price" id="part_price" value="{{ .Entry.PartPrice }}" placeholder="0.00">
+    </div>
+    <div class="form-group">
+      <label>
+        <input type="checkbox" name="replace_current" {{ if .Entry.ReplaceCurrent }}checked{{ end }}>
+        {{ t "entry.replace_current" }}
+      </label>
+    </div>
+  </div>
+  
+  {{/* Task completions */}}
+  <div class="form-section">
+    <h3>{{ t "entry.tasks" }}</h3>
+    {{ range .Tasks }}
+    <div class="form-group">
+      <label>
+        <input type="checkbox" name="task_{{ .ID }}" {{ if contains $.Entry.CompletedTaskIDs .ID }}checked{{ end }}>
+        {{ .Name }}
+      </label>
+    </div>
+    {{ end }}
+  </div>
+  
+  {{/* File uploads */}}
+  <div class="form-group">
+    <label for="files">{{ t "entry.files" }}</label>
+    <input type="file" name="files" id="files" multiple accept="image/*,application/pdf">
+    {{ if .Errors.files }}<span class="error">{{ .Errors.files }}</span>{{ end }}
+  </div>
+  
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary" hx-disabled-elt="this">
+      {{ if .IsEdit }}{{ t "save" }}{{ else }}{{ t "create" }}{{ end }}
+    </button>
+    <a href="{{ url .BasePath }}" class="btn btn-secondary">{{ t "cancel" }}</a>
+  </div>
+</form>
+{{ end }}

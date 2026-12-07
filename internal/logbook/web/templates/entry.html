@@ -1,0 +1,53 @@
+{{ define "content" }}
+<div class="entry-detail">
+  <div class="entry-header">
+    <span class="entry-date">{{ date .At }}</span>
+    <span class="entry-type">{{ .TypeLabel }}</span>
+    <h2 class="entry-title">{{ .Title }}</h2>
+  </div>
+  
+  {{ if .Notes }}
+  <div class="entry-notes">{{ .Notes }}</div>
+  {{ end }}
+  
+  {{ if .Cost }}
+  <div class="entry-cost">{{ .Cost }}</div>
+  {{ end }}
+  
+  {{ if .BurnHours }}
+  <div class="entry-hours">{{ .BurnHours }} h</div>
+  {{ end }}
+  
+  {{ if .By }}
+  <div class="entry-by">By: {{ .By }}</div>
+  {{ end }}
+  
+  {{ if .Source }}
+  <div class="entry-source">Source: {{ .Source }}</div>
+  {{ end }}
+  
+  {{ if .Attachments }}
+  <div class="entry-attachments">
+    <h3>Attachments</h3>
+    {{ range .Attachments }}
+    <div class="attachment">
+      <a href="{{ .URL }}">{{ .Filename }}</a>
+      <span class="attachment-meta">({{ .Mime }}, {{ .Size }} bytes)</span>
+    </div>
+    {{ end }}
+  </div>
+  {{ end }}
+  
+  <div class="entry-actions">
+    <a href="{{ url $.BasePath "entries" }}/{{ .ID }}/edit" class="btn btn-primary">Edit</a>
+    <form method="POST" action="{{ url $.BasePath "entries" }}/{{ .ID }}/delete" class="form-inline">
+      <button type="submit" class="btn btn-danger">Delete</button>
+    </form>
+    <form method="POST" action="{{ url $.BasePath "entries" }}/{{ .ID }}/hide" class="form-inline">
+      <button type="submit" class="btn btn-secondary">
+        {{ if .Hidden }}Show{{ else }}Hide{{ end }}
+      </button>
+    </form>
+  </div>
+</div>
+{{ end }}
