@@ -411,7 +411,8 @@ func handleUpdateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 	}
 
 	// Redirect to the entry
-	http.Redirect(w, r, d.BasePath+"/entries/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
+	location := strings.TrimRight(d.BasePath, "/") + "/entries/" + strconv.FormatInt(id, 10)
+	http.Redirect(w, r, location, http.StatusSeeOther)
 }
 
 // handleCreateEntry creates a new entry (POST /entries).
@@ -659,7 +660,8 @@ func handleCreateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 	}
 
 	// Redirect to the new entry
-	http.Redirect(w, r, d.BasePath+"/entries/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
+	location := strings.TrimRight(d.BasePath, "/") + "/entries/" + strconv.FormatInt(id, 10)
+	http.Redirect(w, r, location, http.StatusSeeOther)
 }
 
 // handleCreateEntryWithErrors re-renders the form with validation errors.
@@ -736,7 +738,8 @@ func handleDeleteEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 	}
 
 	// Redirect back to journal
-	http.Redirect(w, r, d.BasePath+"/", http.StatusSeeOther)
+	location := strings.TrimRight(d.BasePath, "/") + "/"
+	http.Redirect(w, r, location, http.StatusSeeOther)
 }
 
 // handleHideEntry toggles the hidden state (POST /entries/{id}/hide).

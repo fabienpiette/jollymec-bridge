@@ -59,6 +59,7 @@ func newTemplater(lang stove.Language, currency string, loc *time.Location, base
 	})
 
 	// Parse templates from the embedded filesystem
+	// Parse layout.html first; page templates are parsed on-demand
 	entries, err := templateFS.ReadDir("templates")
 	if err != nil {
 		panic(err)
@@ -69,7 +70,37 @@ func newTemplater(lang stove.Language, currency string, loc *time.Location, base
 			if err != nil {
 				panic(err)
 			}
-			_, err = t.templates.New(e.Name()).Parse(string(content))
+			// Only parse layout.html initially; other templates are parsed on-demand
+			if e.Name() == "layout.html" {
+				_, err = t.templates.New(e.Name()).Parse(string(content))
+				if err != nil {
+					panic(err)
+				}
+			}
+		}
+	}
+	// Build a map of template name to content
+	templateContents := make(map[string]string)
+	for _, e := range entries {
+		if !e.IsDir() && filepath.Ext(e.Name()) == ".html" {
+			content, err := templateFS.ReadFile("templates/" + e.Name())
+			if err != nil {
+				panic(err)
+			}
+			templateContents[e.Name()] = string(content)
+		}
+	}
+	// Parse layout first
+	if content, ok := templateContents["layout.html"]; ok {
+		_, err = t.templates.New("layout.html").Parse(content)
+		if err != nil {
+			panic(err)
+		}
+	}
+	// Then parse other templates - they will be associated with the layout
+	for name, content := range templateContents {
+		if name != "layout.html" {
+			_, err = t.templates.New(name).Parse(content)
 			if err != nil {
 				panic(err)
 			}
@@ -169,9 +200,31 @@ func (t *templater) executeTemplate(w io.Writer, name string, data any) error {
 }
 
 // renderPage renders a full page with the layout template.
+// tmpl is the name of the page template (e.g., "entry_form.html")
+// which should have a {{ define "content" }}...{{ end }} section.
 func (t *templater) renderPage(w http.ResponseWriter, tmpl string, data any) error {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	return t.render(w, tmpl, data)
+	// Clone the layout template
+	layoutTmpl := t.templates.Lookup("layout.html")
+	if layoutTmpl == nil {
+		return fmt.Errorf("layout.html not found")
+	}
+	// Clone and parse the page template into it
+	clone, err := layoutTmpl.Clone()
+	if err != nil {
+		return err
+	}
+	// Parse the page template content into the clone
+	pageContent, err := templateFS.ReadFile("templates/" + tmpl)
+	if err != nil {
+		return err
+	}
+	_, err = clone.Parse(string(pageContent))
+	if err != nil {
+		return err
+	}
+	// Execute the layout template, which will use the page's "content" definition
+	return clone.Execute(w, data)
 }
 
 // renderPartial renders a partial template (for HTMX requests).

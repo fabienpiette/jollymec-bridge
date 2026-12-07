@@ -1,7 +1,9 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +19,32 @@ import (
 func TestMain(m *testing.M) {
 	os.Setenv("TZ", "UTC")
 	os.Exit(m.Run())
+}
+
+// newMultipartRequest creates a multipart/form-data request with the given fields and files.
+func newMultipartRequest(method, url string, fields map[string]string, files map[string][]byte) *http.Request {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	for name, value := range fields {
+		if err := writer.WriteField(name, value); err != nil {
+			panic(err)
+		}
+	}
+	for name, content := range files {
+		part, err := writer.CreateFormFile(name, name)
+		if err != nil {
+			panic(err)
+		}
+		if _, err := part.Write(content); err != nil {
+			panic(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		panic(err)
+	}
+	req := httptest.NewRequest(method, url, &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	return req
 }
 
 func newTestStore(t *testing.T) *store.Store {
@@ -378,35 +406,24 @@ func TestCreateEntryWithCostAndFiles(t *testing.T) {
 	d := testDeps(t)
 	handler := New(d)
 
-	// Create a multipart form with a file
-	body := `--boundary
-
-Content-Disposition: form-data; name="title"
-
-Test Entry
---boundary
-
-Content-Disposition: form-data; name="type"
-
-service
---boundary
-
-Content-Disposition: form-data; name="at"
-
-2024-01-01T12:00
---boundary
-
-Content-Disposition: form-data; name="cost"
-
-38,00
---boundary
-
-Content-Disposition: form-data; name="files"; filename="test.jpg"
-Content-Type: image/jpeg
-
-fake image data
---boundary--
-`
+	// Create a multipart form with a file using proper CRLF
+	body := "--boundary\r\n" +
+		"Content-Disposition: form-data; name=\"title\"\r\n\r\n" +
+		"Test Entry\r\n" +
+		"--boundary\r\n" +
+		"Content-Disposition: form-data; name=\"type\"\r\n\r\n" +
+		"service\r\n" +
+		"--boundary\r\n" +
+		"Content-Disposition: form-data; name=\"at\"\r\n\r\n" +
+		"2024-01-01T12:00\r\n" +
+		"--boundary\r\n" +
+		"Content-Disposition: form-data; name=\"cost\"\r\n\r\n" +
+		"38,00\r\n" +
+		"--boundary\r\n" +
+		"Content-Disposition: form-data; name=\"files\"; filename=\"test.jpg\"\r\n" +
+		"Content-Type: image/jpeg\r\n\r\n" +
+		"\xff\xd8\xff\xe0\x00\x10JFIF\x00\r\n" +
+		"--boundary--\r\n"
 
 	req := httptest.NewRequest("POST", "/entries", strings.NewReader(body))
 	req.Header.Set("Content-Type", "multipart/form-data; boundary=boundary")
@@ -510,28 +527,19 @@ func TestServiceTaskDonePublishes(t *testing.T) {
 	}
 
 	// Create an entry and mark the task as done
-	body := `--boundary
-
-Content-Disposition: form-data; name="title"
-
-Test Service
---boundary
-
-Content-Disposition: form-data; name="type"
-
-service
---boundary
-
-Content-Disposition: form-data; name="at"
-
-2024-01-01T12:00
---boundary
-
-Content-Disposition: form-data; name="task_` + strconv.FormatInt(taskID, 10) + `"
-
-on
---boundary--
-`
+	body := "--boundary\r\n" +
+		"Content-Disposition: form-data; name=\"title\"\r\n\r\n" +
+		"Test Service\r\n" +
+		"--boundary\r\n" +
+		"Content-Disposition: form-data; name=\"type\"\r\n\r\n" +
+		"service\r\n" +
+		"--boundary\r\n" +
+		"Content-Disposition: form-data; name=\"at\"\r\n\r\n" +
+		"2024-01-01T12:00\r\n" +
+		"--boundary\r\n" +
+		"Content-Disposition: form-data; name=\"task_" + strconv.FormatInt(taskID, 10) + "\"\r\n\r\n" +
+		"on\r\n" +
+		"--boundary--\r\n"
 
 	req := httptest.NewRequest("POST", "/entries", strings.NewReader(body))
 	req.Header.Set("Content-Type", "multipart/form-data; boundary=boundary")
@@ -573,43 +581,28 @@ func TestEntryInstallsPartAndCompletesTask(t *testing.T) {
 	}
 
 	// Create an entry with part installation and task completion
-	body := `--boundary
-
-Content-Disposition: form-data; name="title"
-
-Test Entry
---boundary
-
-Content-Disposition: form-data; name="type"
-
-service
---boundary
-
-Content-Disposition: form-data; name="at"
-
-2024-01-01T12:00
---boundary
-
-Content-Disposition: form-data; name="part_id"
-
-` + strconv.FormatInt(partID, 10) + `
---boundary
-
-Content-Disposition: form-data; name="part_price"
-
-100,00
---boundary
-
-Content-Disposition: form-data; name="replace_current"
-
-on
---boundary
-
-Content-Disposition: form-data; name="task_` + strconv.FormatInt(taskID, 10) + `"
-
-on
---boundary--
-`
+	body := "--boundary\r\n" +
+		"Content-Disposition: form-data; name=\"title\"\r\n\r\n" +
+		"Test Entry\r\n" +
+		"--boundary\r\n" +
+		"Content-Disposition: form-data; name=\"type\"\r\n\r\n" +
+		"service\r\n" +
+		"--boundary\r\n" +
+		"Content-Disposition: form-data; name=\"at\"\r\n\r\n" +
+		"2024-01-01T12:00\r\n" +
+		"--boundary\r\n" +
+		"Content-Disposition: form-data; name=\"part_id\"\r\n\r\n" +
+		strconv.FormatInt(partID, 10) + "\r\n" +
+		"--boundary\r\n" +
+		"Content-Disposition: form-data; name=\"part_price\"\r\n\r\n" +
+		"100,00\r\n" +
+		"--boundary\r\n" +
+		"Content-Disposition: form-data; name=\"replace_current\"\r\n\r\n" +
+		"on\r\n" +
+		"--boundary\r\n" +
+		"Content-Disposition: form-data; name=\"task_" + strconv.FormatInt(taskID, 10) + "\"\r\n\r\n" +
+		"on\r\n" +
+		"--boundary--\r\n"
 
 	req := httptest.NewRequest("POST", "/entries", strings.NewReader(body))
 	req.Header.Set("Content-Type", "multipart/form-data; boundary=boundary")

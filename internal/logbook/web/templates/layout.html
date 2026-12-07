@@ -16,7 +16,7 @@
   </header>
 
   <main>
-    {{ template "content" . }}
+    {{ block "content" . }}{{ end }}
   </main>
 
   <nav class="nav-bottom">
@@ -40,5 +40,3 @@
   {{ block "scripts" . }}{{ end }}
 </body>
 </html>
-
-{{ define "content" }}{{ end }}
