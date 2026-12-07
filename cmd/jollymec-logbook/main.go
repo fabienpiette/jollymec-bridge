@@ -217,19 +217,19 @@ func main() {
 			if err != nil {
 				return nil, err
 			}
-			// Convert reminders.Status to web.ReminderStatus
+			// Convert reminders.Status to web.ReminderStatus. All states are
+			// returned so the tasks page can show every task's progress; the
+			// journal only displays the due and soon ones.
 			var result []web.ReminderStatus
 			for _, st := range statuses {
-				if st.Task.Enabled && st.State != reminders.OK {
-					result = append(result, web.ReminderStatus{
-						Task:      st.Task,
-						State:     string(st.State),
-						HoursLeft: st.HoursLeft,
-						DaysLeft:  st.DaysLeft,
-						Deadline:  st.Deadline,
-						Progress:  st.Progress,
-					})
-				}
+				result = append(result, web.ReminderStatus{
+					Task:      st.Task,
+					State:     string(st.State),
+					HoursLeft: st.HoursLeft,
+					DaysLeft:  st.DaysLeft,
+					Deadline:  st.Deadline,
+					Progress:  st.Progress,
+				})
 			}
 			return result, nil
 		},

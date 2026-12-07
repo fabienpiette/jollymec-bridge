@@ -183,6 +183,28 @@ func New(d Deps) http.Handler {
 	// POST /entries/{id}/hide - Hide/Unhide entry
 	mux.Handle("POST /entries/{id}/hide", withDeps(d, t, handleHideEntry))
 
+	// Parts
+	mux.Handle("GET /parts", withDeps(d, t, handleParts))
+	mux.Handle("GET /parts/new", withDeps(d, t, handleNewPart))
+	mux.Handle("POST /parts", withDeps(d, t, handleCreatePart))
+	mux.Handle("GET /parts/{id}", withDeps(d, t, handleViewPart))
+	mux.Handle("GET /parts/{id}/edit", withDeps(d, t, handleEditPart))
+	mux.Handle("POST /parts/{id}", withDeps(d, t, handleUpdatePart))
+	mux.Handle("POST /parts/{id}/archive", withDeps(d, t, handleArchivePart))
+	mux.Handle("GET /parts/{id}/install", withDeps(d, t, handleInstallPartForm))
+	mux.Handle("POST /parts/{id}/install", withDeps(d, t, handleInstallPart))
+
+	// Maintenance tasks
+	mux.Handle("GET /tasks", withDeps(d, t, handleTasks))
+	mux.Handle("GET /tasks/new", withDeps(d, t, handleNewTask))
+	mux.Handle("POST /tasks", withDeps(d, t, handleCreateTask))
+	mux.Handle("POST /tasks/suggested", withDeps(d, t, handleAddSuggestedTask))
+	mux.Handle("GET /tasks/{id}", withDeps(d, t, handleViewTask))
+	mux.Handle("GET /tasks/{id}/edit", withDeps(d, t, handleEditTask))
+	mux.Handle("POST /tasks/{id}", withDeps(d, t, handleUpdateTask))
+	mux.Handle("POST /tasks/{id}/done", withDeps(d, t, handleTaskDone))
+	mux.Handle("POST /tasks/{id}/delete", withDeps(d, t, handleDeleteTask))
+
 	// GET /costs - Cost report
 	mux.Handle("GET /costs", withDeps(d, t, handleCosts))
 

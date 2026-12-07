@@ -1,0 +1,56 @@
+{{ define "content" }}
+<div class="page-header">
+  <h2>{{ t "parts.install_new" }} — {{ .Part.Name }}</h2>
+</div>
+
+{{ if .Current }}
+<section class="part-current">
+  <h3>{{ t "parts.current" }}</h3>
+  <p>{{ t "parts.in_place_since" .Current.SinceText }} · {{ .Current.AgeText }}</p>
+</section>
+{{ end }}
+
+<form method="post" action="{{ url .BasePath "parts" }}/{{ .Part.ID }}/install">
+  <div class="form-group">
+    <label for="installed_at">{{ t "parts.installed_at" }}</label>
+    <input type="datetime-local" id="installed_at" name="installed_at" value="{{ .InstalledAt }}" required>
+    {{ if .Errors.installed_at }}<span class="error">{{ .Errors.installed_at }}</span>{{ end }}
+  </div>
+
+  <div class="form-group">
+    <label for="installed_hours">{{ t "parts.installed_hours" }}</label>
+    <input type="text" id="installed_hours" name="installed_hours" value="{{ .InstalledHours }}" inputmode="decimal">
+    {{ if .Errors.installed_hours }}<span class="error">{{ .Errors.installed_hours }}</span>{{ end }}
+  </div>
+
+  <div class="form-group">
+    <label for="price">{{ t "parts.price" }}</label>
+    <input type="text" id="price" name="price" value="{{ .Price }}" placeholder="0.00" inputmode="decimal">
+    {{ if .Errors.price }}<span class="error">{{ .Errors.price }}</span>{{ end }}
+  </div>
+
+  <div class="form-group">
+    <label for="supplier">{{ t "parts.supplier" }}</label>
+    <input type="text" id="supplier" name="supplier" value="{{ .Supplier }}">
+  </div>
+
+  <div class="form-group">
+    <label for="notes">{{ t "parts.notes" }}</label>
+    <textarea id="notes" name="notes">{{ .Notes }}</textarea>
+  </div>
+
+  {{ if .Current }}
+  <div class="form-group">
+    <label>
+      <input type="checkbox" name="replace_current" {{ if .ReplaceCurrent }}checked{{ end }}>
+      {{ t "parts.replace_current" }}
+    </label>
+  </div>
+  {{ end }}
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary" hx-disabled-elt="this">{{ t "parts.install" }}</button>
+    <a href="{{ url .BasePath "parts" }}/{{ .Part.ID }}" class="btn btn-secondary">{{ t "cancel" }}</a>
+  </div>
+</form>
+{{ end }}

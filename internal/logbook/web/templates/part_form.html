@@ -1,0 +1,54 @@
+{{ define "content" }}
+<form method="post" action="{{ if .IsEdit }}{{ url .BasePath "parts" }}/{{ .Part.ID }}{{ else }}{{ url .BasePath "parts" }}{{ end }}">
+  <div class="form-group">
+    <label for="name">{{ t "parts.name" }}</label>
+    <input type="text" id="name" name="name" value="{{ .Part.Name }}" required>
+    {{ if .Errors.name }}<span class="error">{{ .Errors.name }}</span>{{ end }}
+  </div>
+
+  <div class="form-group">
+    <label for="reference">{{ t "parts.reference" }}</label>
+    <input type="text" id="reference" name="reference" value="{{ .Part.Reference }}">
+  </div>
+
+  <div class="form-group">
+    <label for="manufacturer">{{ t "parts.manufacturer" }}</label>
+    <input type="text" id="manufacturer" name="manufacturer" value="{{ .Part.Manufacturer }}">
+  </div>
+
+  <div class="form-group">
+    <label for="supplier">{{ t "parts.supplier" }}</label>
+    <input type="text" id="supplier" name="supplier" value="{{ .Part.Supplier }}">
+  </div>
+
+  <div class="form-group">
+    <label for="supplier_url">{{ t "parts.supplier_url" }}</label>
+    <input type="url" id="supplier_url" name="supplier_url" value="{{ .Part.SupplierURL }}">
+  </div>
+
+  <div class="form-group">
+    <label for="usual_price">{{ t "parts.usual_price" }}</label>
+    <input type="text" id="usual_price" name="usual_price" value="{{ .Part.UsualPrice }}" placeholder="0.00" inputmode="decimal">
+    {{ if .Errors.usual_price }}<span class="error">{{ .Errors.usual_price }}</span>{{ end }}
+  </div>
+
+  <div class="form-group">
+    <label for="notes">{{ t "parts.notes" }}</label>
+    <textarea id="notes" name="notes">{{ .Part.Notes }}</textarea>
+  </div>
+
+  <div class="form-group">
+    <label>
+      <input type="checkbox" name="archived" {{ if .Part.Archived }}checked{{ end }}>
+      {{ t "parts.archived" }}
+    </label>
+  </div>
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary" hx-disabled-elt="this">
+      {{ if .IsEdit }}{{ t "save" }}{{ else }}{{ t "create" }}{{ end }}
+    </button>
+    <a href="{{ if .IsEdit }}{{ url .BasePath "parts" }}/{{ .Part.ID }}{{ else }}{{ url .BasePath "parts" }}{{ end }}" class="btn btn-secondary">{{ t "cancel" }}</a>
+  </div>
+</form>
+{{ end }}
