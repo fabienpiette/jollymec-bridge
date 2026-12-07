@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -225,6 +226,54 @@ func TestServeMissingFile404(t *testing.T) {
 	handler.ServeHTTP(w, req)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("missing blob status = %d, want 404", w.Code)
+	}
+}
+
+var formTagRE = regexp.MustCompile(`(?i)</?form\b`)
+
+// assertNoNestedForms walks the HTML tags in order and fails as soon as a
+// <form> opens while another one is still open.
+func assertNoNestedForms(t *testing.T, body string) {
+	t.Helper()
+	depth := 0
+	for _, loc := range formTagRE.FindAllStringIndex(body, -1) {
+		tag := strings.ToLower(body[loc[0]:loc[1]])
+		if strings.HasPrefix(tag, "</") {
+			depth--
+			if depth < 0 {
+				t.Fatalf("stray closing </form> in HTML")
+			}
+			continue
+		}
+		if depth > 0 {
+			t.Fatalf("nested <form> found in HTML: %.120s", body[loc[0]:])
+		}
+		depth++
+	}
+	if depth != 0 {
+		t.Fatalf("unbalanced forms: %d form(s) left open", depth)
+	}
+}
+
+func TestAttachmentFormsAreNotNested(t *testing.T) {
+	d := testDeps(t)
+	handler := New(d)
+	entryID := addTestEntry(t, d)
+
+	if _, err := d.Store.AddAttachment(context.Background(), "entry", entryID, "photo.jpg",
+		bytes.NewReader(testJPEG), d.MaxUploadBytes); err != nil {
+		t.Fatal(err)
+	}
+
+	idStr := strconv.FormatInt(entryID, 10)
+	for _, path := range []string{"/entries/" + idStr, "/entries/" + idStr + "/edit"} {
+		req := httptest.NewRequest("GET", path, nil)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s status = %d", path, w.Code)
+		}
+		assertNoNestedForms(t, w.Body.String())
 	}
 }
 
