@@ -186,4 +186,30 @@ func TestAttachmentFilenameSanitized(t *testing.T) {
 	if n := len([]rune(b.Filename)); n != 200 {
 		t.Fatalf("runes = %d", n)
 	}
+	// Unicode bidi controls must not survive in a displayed filename.
+	c, err := s.AddAttachment(ctx, "entry", 1, "fa\u202Eke\u2066.pdf", bytes.NewReader(samplePDF), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Filename != "fake.pdf" {
+		t.Fatalf("bidi filename = %q", c.Filename)
+	}
+}
+
+func TestOpenAttachmentRejectsInvalidHash(t *testing.T) {
+	s := openTest(t)
+	for _, sha := range []string{
+		"",
+		strings.Repeat("a", 63),
+		strings.Repeat("a", 65),
+		strings.Repeat("A", 64),        // uppercase is not a stored hash
+		strings.Repeat("g", 64),        // not hex
+		strings.Repeat("a", 62) + "/x", // path separator
+		strings.Repeat("a", 62) + "..", // dot segment
+		strings.Repeat("../", 16),      // traversal
+	} {
+		if _, err := s.OpenAttachment(Attachment{SHA256: sha}); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("sha %q: err = %v, want ErrNotFound", sha, err)
+		}
+	}
 }

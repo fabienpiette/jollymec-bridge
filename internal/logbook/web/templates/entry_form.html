@@ -76,12 +76,14 @@
     {{ end }}
   </div>
   
-  {{/* File uploads */}}
+  {{/* File uploads for a new entry; editing manages them below the form. */}}
+  {{ if not .IsEdit }}
   <div class="form-group">
     <label for="files">{{ t "entry.files" }}</label>
     <input type="file" name="files" id="files" multiple accept="image/*,application/pdf">
     {{ if .Errors.files }}<span class="error">{{ .Errors.files }}</span>{{ end }}
   </div>
+  {{ end }}
   
   <div class="form-actions">
     <button type="submit" class="btn btn-primary" hx-disabled-elt="this">
@@ -90,4 +92,8 @@
     <a href="{{ url .BasePath }}" class="btn btn-secondary">{{ t "cancel" }}</a>
   </div>
 </form>
+
+{{ if .IsEdit }}
+{{ template "attachments" .Attachments }}
+{{ end }}
 {{ end }}

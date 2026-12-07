@@ -26,17 +26,7 @@
   <div class="entry-source">Source: {{ .Source }}</div>
   {{ end }}
   
-  {{ if .Attachments }}
-  <div class="entry-attachments">
-    <h3>Attachments</h3>
-    {{ range .Attachments }}
-    <div class="attachment">
-      <a href="{{ .URL }}">{{ .Filename }}</a>
-      <span class="attachment-meta">({{ .Mime }}, {{ .Size }} bytes)</span>
-    </div>
-    {{ end }}
-  </div>
-  {{ end }}
+  {{ template "attachments" .AttachmentList }}
   
   <div class="entry-actions">
     <a href="{{ url $.BasePath "entries" }}/{{ .ID }}/edit" class="btn btn-primary">Edit</a>

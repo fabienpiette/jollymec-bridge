@@ -221,9 +221,25 @@ main {
   margin-top: 0.5rem;
 }
 
+.attachment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 .attachment {
-  display: block;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
   padding: 0.25rem 0;
+}
+
+.attachment img {
+  display: block;
+  max-width: 8rem;
+  max-height: 8rem;
+  border-radius: 4px;
 }
 
 .attachment-meta {

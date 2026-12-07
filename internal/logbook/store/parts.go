@@ -74,6 +74,14 @@ func (s *Store) UpdatePart(ctx context.Context, p Part) error {
 	return nil
 }
 
+// ClearPartPhoto removes any part photo reference to attachmentID. It is used
+// before deleting an attachment so the foreign key does not block the delete.
+func (s *Store) ClearPartPhoto(ctx context.Context, attachmentID int64) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE part SET photo_attachment_id = NULL WHERE photo_attachment_id = ?`, attachmentID)
+	return err
+}
+
 // Part returns one part, or ErrNotFound.
 func (s *Store) Part(ctx context.Context, id int64) (Part, error) {
 	p, err := scanPart(s.db.QueryRowContext(ctx, `SELECT `+partCols+` FROM part WHERE id = ?`, id))

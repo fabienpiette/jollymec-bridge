@@ -190,7 +190,7 @@ func TestAddAttachmentRejectsDisguisedType(t *testing.T) {
 	}
 }
 
-func TestUploadTooLargeShowsError(t *testing.T) {
+func TestCreateEntryUploadTooLargeShowsError(t *testing.T) {
 	d := Deps{
 		Store:              newTestStore(t),
 		Lang:               stove.English,

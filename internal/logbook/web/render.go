@@ -44,12 +44,13 @@ func newTemplater(lang stove.Language, currency string, loc *time.Location, base
 
 	// Parse templates
 	t.templates = template.New("").Funcs(template.FuncMap{
-		"t":     t.translate,
-		"url":   t.url,
-		"money": t.money,
-		"date":  t.date,
-		"hours": t.hours,
-		"add":   func(a, b int) int { return a + b },
+		"t":         t.translate,
+		"url":       t.url,
+		"money":     t.money,
+		"date":      t.date,
+		"hours":     t.hours,
+		"add":       func(a, b int) int { return a + b },
+		"hasPrefix": strings.HasPrefix,
 		"contains": func(slice []int64, val int64) bool {
 			for _, v := range slice {
 				if v == val {
@@ -213,14 +214,16 @@ func (t *templater) renderPageTo(w io.Writer, tmpl string, data any) error {
 	if err != nil {
 		return err
 	}
-	// Parse the page template content into the clone
-	pageContent, err := templateFS.ReadFile("templates/" + tmpl)
-	if err != nil {
-		return err
-	}
-	_, err = clone.Parse(string(pageContent))
-	if err != nil {
-		return err
+	// Parse shared partials first, then the page template content into the
+	// clone. Only the target page is parsed so its "content" definition wins.
+	for _, name := range []string{"attachments.html", tmpl} {
+		pageContent, err := templateFS.ReadFile("templates/" + name)
+		if err != nil {
+			return err
+		}
+		if _, err = clone.Parse(string(pageContent)); err != nil {
+			return err
+		}
 	}
 	// Execute the layout template, which will use the page's "content" definition
 	return clone.Execute(w, data)
@@ -253,11 +256,17 @@ func (t *templater) renderPageStatus(w http.ResponseWriter, status int, tmpl str
 
 // renderPartial renders a partial template (for HTMX requests) into a buffer.
 func (t *templater) renderPartial(w http.ResponseWriter, tmpl string, data any) error {
+	return t.renderPartialStatus(w, http.StatusOK, tmpl, data)
+}
+
+// renderPartialStatus renders a partial template into a buffer and writes it
+// with the given status code.
+func (t *templater) renderPartialStatus(w http.ResponseWriter, status int, tmpl string, data any) error {
 	var buf bytes.Buffer
 	if err := t.render(&buf, tmpl, data); err != nil {
 		return err
 	}
-	return writeHTML(w, http.StatusOK, &buf)
+	return writeHTML(w, status, &buf)
 }
 
 // renderFailure logs a template error and writes a 500 response. Nothing has
@@ -313,22 +322,23 @@ type reminderDisplay struct {
 
 // entryDisplay holds data for displaying an entry.
 type entryDisplay struct {
-	ID          int64
-	At          time.Time
-	Type        store.EntryType
-	Title       string
-	Notes       string
-	Cost        string
-	CostCents   *int64
-	By          string
-	Source      string
-	BurnHours   string
-	BurnHoursAt *float64
-	Hidden      bool
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	Attachments []attachmentDisplay
-	TypeLabel   string
+	ID             int64
+	At             time.Time
+	Type           store.EntryType
+	Title          string
+	Notes          string
+	Cost           string
+	CostCents      *int64
+	By             string
+	Source         string
+	BurnHours      string
+	BurnHoursAt    *float64
+	Hidden         bool
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	Attachments    []attachmentDisplay
+	AttachmentList attachmentListData
+	TypeLabel      string
 }
 
 type attachmentDisplay struct {
@@ -339,14 +349,25 @@ type attachmentDisplay struct {
 	URL      string
 }
 
+// attachmentListData holds the data for the reusable attachments partial.
+type attachmentListData struct {
+	BasePath    string
+	OwnerKind   string
+	OwnerID     int64
+	Attachments []attachmentDisplay
+	CanUpload   bool
+	Error       string
+}
+
 // entryFormData holds data for the entry form.
 type entryFormData struct {
 	templateData
-	Entry  entryFormFields
-	Parts  []partDisplay
-	Tasks  []taskDisplay
-	IsEdit bool
-	Errors map[string]string
+	Entry       entryFormFields
+	Parts       []partDisplay
+	Tasks       []taskDisplay
+	Attachments attachmentListData
+	IsEdit      bool
+	Errors      map[string]string
 }
 
 type entryFormFields struct {
