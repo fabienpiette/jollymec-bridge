@@ -53,7 +53,7 @@ func main() {
 	}
 
 	// --- MQTT client ---------------------------------------------------
-	mqttClient := newMQTTClient(cfg, s)
+	mqttClient := newMQTTClient(cfg)
 
 	// --- Ingest (MQTT -> entries) --------------------------------------
 	publishFunc := func(topic string, payload []byte) error {
@@ -75,18 +75,27 @@ func main() {
 		}
 	}
 
+	// Track MQTT connection state via callbacks
+	mqttClient.onConnect = func() {
+		slog.Info("MQTT connected", "broker", cfg.mqttURL)
+	}
+	mqttClient.onConnectionLost = func(err error) {
+		slog.Warn("MQTT connection lost", "err", err)
+	}
+
 	// --- Reminders -----------------------------------------------------
-	// Build the reminders clock from ingest and store
-	var notifier *reminders.Notifier
+	// Build the reminders notifier
 	var reminderSender *notify.Sender
+	var sender reminders.Sender // interface type for nil-checking
 
 	if cfg.gotifyURL != "" && cfg.gotifyToken != "" {
 		gotify := &notify.Gotify{URL: cfg.gotifyURL, Token: cfg.gotifyToken}
 		reminderSender = notify.NewSender(gotify, 32, []time.Duration{2 * time.Second, 10 * time.Second, 30 * time.Second})
 		go reminderSender.Run(ctx)
+		sender = reminderSender
 	}
 
-	notifier = reminders.NewNotifier(s, reminderSender, cfg.lang)
+	notifier := reminders.NewNotifier(s, sender, cfg.lang)
 
 	// closure over store.HeatingDaysSince for the reminders clock
 	heatingDaysSince := func(since time.Time) int {
@@ -98,19 +107,12 @@ func main() {
 		return n
 	}
 
-	// Reminders check: every 10 minutes and on hours changed (debounced 5s)
+	// Reminders check with proper debounce using a timer
 	var reminderMu sync.Mutex
-	var lastReminderCheck time.Time
+	var reminderTimer *time.Timer
 
-	checkReminders := func() {
-		reminderMu.Lock()
-		defer reminderMu.Unlock()
-		now := time.Now()
-		if now.Sub(lastReminderCheck) < 5*time.Second {
-			return
-		}
-		lastReminderCheck = now
-
+	// doCheckReminders performs the actual reminder check
+	doCheckReminders := func() {
 		// Get current hours
 		hours, _ := ing.Hours()
 		firstRunHours := ing.FirstRunHours()
@@ -121,7 +123,7 @@ func main() {
 		}
 
 		clock := reminders.Clock{
-			Now:           now,
+			Now:           time.Now(),
 			Hours:         hours,
 			FirstRunHours: firstRunHours,
 			Loc:           time.Local,
@@ -147,6 +149,21 @@ func main() {
 		}
 	}
 
+	// checkReminders debounces calls to doCheckReminders with a 5s timer
+	checkReminders := func() {
+		reminderMu.Lock()
+		defer reminderMu.Unlock()
+
+		// If timer is already armed, stop and reset it
+		if reminderTimer != nil {
+			reminderTimer.Stop()
+		}
+
+		// Arm a new timer for 5 seconds debounce
+		reminderTimer = time.AfterFunc(5*time.Second, doCheckReminders)
+	}
+
+	// Wire OnHoursChanged to trigger debounced reminders check
 	ing.OnHoursChanged(func() {
 		checkReminders()
 	})
@@ -162,6 +179,16 @@ func main() {
 			case <-reminderTicker.C:
 				checkReminders()
 			}
+		}
+	}()
+
+	// Run initial reminders check after MQTT is connected or after 30s timeout
+	go func() {
+		select {
+		case <-time.After(30 * time.Second):
+			checkReminders()
+		case <-ctx.Done():
+			return
 		}
 	}()
 
@@ -193,14 +220,17 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	// Start HTTP server and handle listen errors
 	go func() {
 		slog.Info("http server starting", "addr", cfg.listen)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			slog.Error("http server failed", "err", err)
+			// Cancel context to trigger graceful shutdown
+			stop()
 		}
 	}()
 
-	// --- MQTT connect ---------------------------------------------------
+	// --- MQTT connect (non-blocking) ------------------------------------
 	mqttClient.connect()
 
 	// --- Wait for shutdown ------------------------------------------------
@@ -222,18 +252,17 @@ func main() {
 
 // mqttClient wraps the Paho MQTT client for the logbook.
 type mqttClient struct {
-	cfg       config
-	store     *store.Store
-	client    mqtt.Client
-	topics    []string
-	onMessage func(topic string, payload []byte)
-	publish   func(topic string, payload []byte) error
+	cfg              config
+	client           mqtt.Client
+	topics           []string
+	onMessage        func(topic string, payload []byte)
+	onConnect        func()
+	onConnectionLost func(err error)
 }
 
-func newMQTTClient(cfg config, s *store.Store) *mqttClient {
+func newMQTTClient(cfg config) *mqttClient {
 	return &mqttClient{
-		cfg:   cfg,
-		store: s,
+		cfg: cfg,
 	}
 }
 
@@ -271,17 +300,21 @@ func (c *mqttClient) connect() {
 				slog.Info("MQTT subscribed", "topic", topic)
 			}
 		}
+		if c.onConnect != nil {
+			c.onConnect()
+		}
 	})
 
 	opts.SetConnectionLostHandler(func(client mqtt.Client, err error) {
 		slog.Warn("MQTT connection lost", "err", err)
+		if c.onConnectionLost != nil {
+			c.onConnectionLost(err)
+		}
 	})
 
 	c.client = mqtt.NewClient(opts)
-	if token := c.client.Connect(); token.Wait() && token.Error() != nil {
-		slog.Error("MQTT initial connect failed", "err", token.Error())
-		// Retry in background - auto-reconnect is enabled
-	}
+	// Do not wait on Connect() - it blocks and auto-reconnect handles failures
+	c.client.Connect()
 }
 
 func (c *mqttClient) disconnect() {

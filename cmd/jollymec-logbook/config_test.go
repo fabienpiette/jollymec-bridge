@@ -61,8 +61,8 @@ func TestLoadConfigDefaults(t *testing.T) {
 
 func TestLoadConfigRequired(t *testing.T) {
 	for name, missing := range map[string]string{
-		"missing MODULE_ID":      "MODULE_ID",
-		"missing MQTT_URL":       "MQTT_URL",
+		"missing MODULE_ID": "MODULE_ID",
+		"missing MQTT_URL":  "MQTT_URL",
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := map[string]string{
@@ -95,8 +95,8 @@ func TestLoadConfigBadModuleID(t *testing.T) {
 	}
 	// Uppercase and colons are accepted (normalised to lowercase without colons)
 	for name, raw := range map[string]string{
-		"uppercase": "2C3AE8123456",
-		"with colons": "2c:3a:e8:12:34:56",
+		"uppercase":              "2C3AE8123456",
+		"with colons":            "2c:3a:e8:12:34:56",
 		"mixed case with colons": "2C:3A:E8:12:34:56",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -115,17 +115,17 @@ func TestLoadConfigBadModuleID(t *testing.T) {
 func TestLoadConfigBasePathNormalised(t *testing.T) {
 	// Note: "empty" as a key means BASE_PATH="", not BASE_PATH="empty"
 	for input, want := range map[string]string{
-		"":              "/",
-		" ":            "/",
-		"  ":           "/",
-		"logbook":      "/logbook/",
-		"/logbook":     "/logbook/",
-		"logbook/":     "/logbook/",
-		"/logbook/":    "/logbook/",
-		"a/b/c":        "/a/b/c/",
-		"/a/b/c":       "/a/b/c/",
-		"a/b/c/":       "/a/b/c/",
-		"/a/b/c/":      "/a/b/c/",
+		"":          "/",
+		" ":         "/",
+		"  ":        "/",
+		"logbook":   "/logbook/",
+		"/logbook":  "/logbook/",
+		"logbook/":  "/logbook/",
+		"/logbook/": "/logbook/",
+		"a/b/c":     "/a/b/c/",
+		"/a/b/c":    "/a/b/c/",
+		"a/b/c/":    "/a/b/c/",
+		"/a/b/c/":   "/a/b/c/",
 	} {
 		name := input
 		if input == "" {
@@ -137,9 +137,9 @@ func TestLoadConfigBasePathNormalised(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			setEnv(t, map[string]string{
-				"MODULE_ID":  "2c3ae8123456",
-				"MQTT_URL":   "tcp://broker:1883",
-				"BASE_PATH":  input,
+				"MODULE_ID": "2c3ae8123456",
+				"MQTT_URL":  "tcp://broker:1883",
+				"BASE_PATH": input,
 			})
 			c, err := loadConfig()
 			if err != nil {
@@ -159,8 +159,8 @@ func TestLoadConfigGotifyNeedsToken(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := map[string]string{
-				"MODULE_ID":  "2c3ae8123456",
-				"MQTT_URL":   "tcp://broker:1883",
+				"MODULE_ID": "2c3ae8123456",
+				"MQTT_URL":  "tcp://broker:1883",
 			}
 			for k, v := range kv {
 				env[k] = v
@@ -175,9 +175,9 @@ func TestLoadConfigGotifyNeedsToken(t *testing.T) {
 
 func TestLoadConfigGotifyValid(t *testing.T) {
 	setEnv(t, map[string]string{
-		"MODULE_ID":   "2c3ae8123456",
-		"MQTT_URL":    "tcp://broker:1883",
-		"GOTIFY_URL":  "http://gotify:8083",
+		"MODULE_ID":    "2c3ae8123456",
+		"MQTT_URL":     "tcp://broker:1883",
+		"GOTIFY_URL":   "http://gotify:8083",
 		"GOTIFY_TOKEN": "secret",
 	})
 	c, err := loadConfig()
@@ -231,8 +231,8 @@ func TestLoadConfigMaxUploadMBRange(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			setEnv(t, map[string]string{
-				"MODULE_ID":    "2c3ae8123456",
-				"MQTT_URL":     "tcp://broker:1883",
+				"MODULE_ID":     "2c3ae8123456",
+				"MQTT_URL":      "tcp://broker:1883",
 				"MAX_UPLOAD_MB": val,
 			})
 			if _, err := loadConfig(); err == nil {
@@ -241,9 +241,9 @@ func TestLoadConfigMaxUploadMBRange(t *testing.T) {
 		})
 	}
 	for name, want := range map[string]int{
-		"min":   1,
-		"max":   200,
-		"mid":   100,
+		"min":     1,
+		"max":     200,
+		"mid":     100,
 		"default": 20,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -252,8 +252,8 @@ func TestLoadConfigMaxUploadMBRange(t *testing.T) {
 				val = strconv.Itoa(want)
 			}
 			setEnv(t, map[string]string{
-				"MODULE_ID":    "2c3ae8123456",
-				"MQTT_URL":     "tcp://broker:1883",
+				"MODULE_ID":     "2c3ae8123456",
+				"MQTT_URL":      "tcp://broker:1883",
 				"MAX_UPLOAD_MB": val,
 			})
 			c, err := loadConfig()

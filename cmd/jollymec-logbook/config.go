@@ -44,12 +44,12 @@ func env(k, def string) string {
 // GOTIFY_URL and GOTIFY_TOKEN must both be set or both empty.
 func loadConfig() (config, error) {
 	c := config{
-		listen:   env("LISTEN", ":8080"),
-		dataDir:  env("DATA_DIR", "/data"),
-		currency: env("CURRENCY", "EUR"),
+		listen:      env("LISTEN", ":8080"),
+		dataDir:     env("DATA_DIR", "/data"),
+		currency:    env("CURRENCY", "EUR"),
 		maxUploadMB: 20,
-		basePath: "/",
-		tz:       env("TZ", ""),
+		basePath:    "/",
+		tz:          env("TZ", ""),
 	}
 
 	// MODULE_ID: required, 12 hex digits
