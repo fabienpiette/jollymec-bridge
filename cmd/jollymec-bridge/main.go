@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -114,8 +115,23 @@ func loadPelletConfig(c *config) error {
 			return err
 		}
 	}
+	for _, f := range []struct {
+		name string
+		v    float64
+	}{
+		{"PELLET_BAG_KG", p.BagKg},
+		{"PELLET_KG_PER_HOUR_MIN", p.MinKgH},
+		{"PELLET_KG_PER_HOUR_MAX", p.MaxKgH},
+	} {
+		if f.v <= 0 || math.IsNaN(f.v) || math.IsInf(f.v, 0) {
+			return fmt.Errorf("%s must be a number > 0", f.name)
+		}
+	}
+	if p.MinKgH > p.MaxKgH {
+		return fmt.Errorf("PELLET_KG_PER_HOUR_MIN must not exceed PELLET_KG_PER_HOUR_MAX")
+	}
 	if hopper == 0 {
-		c.pellets = p // estimate off: the other variables are not read or validated
+		c.pellets = p // estimate off: thresholds are not read or validated
 		return nil
 	}
 	for _, f := range []field{

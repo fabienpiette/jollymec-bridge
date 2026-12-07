@@ -28,6 +28,8 @@ import (
 	"github.com/fabienpiette/jollymec-bridge/internal/notify"
 )
 
+var version = "dev"
+
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})))
 
@@ -208,7 +210,7 @@ func main() {
 		Currency:           cfg.currency,
 		UserHeader:         cfg.userHeader,
 		BasePath:           cfg.basePath,
-		Version:            "", // Will be set at build time
+		Version:            version,
 		MaxUploadBytes:     int64(cfg.maxUploadMB) << 20,
 		Hours:              ing.Hours,
 		PublishServiceDone: ing.PublishServiceDone,

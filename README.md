@@ -213,6 +213,106 @@ margin before relying on the last kilos.
 The module ↔ server protocol, the Botero 2 memory map and the state codes are
 documented in [docs/protocol.md](docs/protocol.md).
 
+## Maintenance logbook
+
+`jollymec-logbook` is an optional companion web app that keeps the stove's
+maintenance history. It subscribes to the bridge's MQTT topics and records
+events automatically, and lets you add your own notes and documents.
+
+What it records:
+
+- **Automatic events** from the bridge: alarms (e.g. out of pellets, ignition
+  failure), refills, "service done" actions, and a daily heating summary (burn
+  hours and pellets burned, from the `counters` topic).
+- **Manual entries** in the journal: service, cleaning, repair, technician
+  visit, chimney sweep, refill or a free-form note, with date, notes, who did
+  it and an optional cost.
+- **Parts**: catalogue of consumables/spares with a reference, expected
+  lifetime, stock, and the installations recorded on the stove (linked to a
+  service entry).
+- **Maintenance tasks**: interval (by burning hours) or seasonal reminders,
+  seeded with the Botero 2 starter tasks; marking a task done logs a service
+  entry and publishes `jollymec/<id>/set/service` (`done`) so the bridge resets
+  its service counter.
+- **Costs**: yearly totals and per-category breakdown.
+- **Attachments**: photos/PDFs (JPEG, PNG, WebP, HEIC, PDF) on entries, parts
+  and installations.
+
+Pages: Journal (timeline with filters), Entries, Parts, Tasks, Costs, Settings,
+and a Backup download. The web UI follows `STOVE_LANGUAGE` (`en` or `fr`).
+
+There is **no login**. Keep it on the LAN or behind your reverse proxy. If your
+proxy authenticates users, it can pass the name in a header (default
+`Remote-User`) and the logbook records it as the author of manual changes
+(display only). Example with Caddy `forward_auth`:
+
+```caddyfile
+logbook.example.com {
+	forward_auth authelia:9091 {
+		uri /api/authz/forward-auth
+		copy_headers Remote-User
+	}
+	reverse_proxy jollymec-logbook:8080
+}
+```
+
+Set `USER_HEADER` to empty to disable reading the header entirely.
+
+> Set `SERVICE_INTERVAL_HOURS=0` on the bridge if you use the logbook's service
+> reminders, to avoid double service alerts.
+
+### Run the logbook
+
+The image is published alongside the bridge and listens on port 8080. It stores
+its data (SQLite database and attachments) under `/data` — mount it as a
+volume. See the commented `jollymec-logbook` service in
+[`docker-compose.yml`](docker-compose.yml).
+
+```bash
+docker run -d --name jollymec-logbook --restart unless-stopped \
+  -p 8080:8080 \
+  -e MODULE_ID=2c3ae8123456 \
+  -e MQTT_URL=tcp://homeassistant.local:1883 \
+  -e MQTT_USER=jollymec -e MQTT_PASSWORD='…' \
+  -e STOVE_LANGUAGE=en \
+  -e TZ=Europe/Paris \
+  -v logbook-data:/data \
+  --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  ghcr.io/fabienpiette/jollymec-logbook:latest
+```
+
+### Logbook configuration
+
+| Variable | Default | Description |
+|---|---|---|
+| `MODULE_ID` | *(required)* | the module's MAC, 12 hex digits (same as the bridge) |
+| `MQTT_URL` | *(required)* | e.g. `tcp://homeassistant.local:1883` |
+| `MQTT_USER`, `MQTT_PASSWORD` | – | MQTT credentials |
+| `LISTEN` | `:8080` | HTTP listen address |
+| `DATA_DIR` | `/data` | where the database and attachments are stored |
+| `STOVE_LANGUAGE` | `en` | `en` or `fr`: UI labels and reminder messages |
+| `CURRENCY` | `EUR` | currency code shown with costs (amounts stored as integer cents) |
+| `TZ` | UTC | time zone for display and daily bucketing |
+| `USER_HEADER` | `Remote-User` | header carrying the authenticated user name; empty disables it |
+| `MAX_UPLOAD_MB` | `20` | maximum size per uploaded file (1–200 MB) |
+| `GOTIFY_URL`, `GOTIFY_TOKEN` | – | optional Gotify server and application token for maintenance reminders (both set or both empty) |
+| `BASE_PATH` | `/` | URL base path when served behind a reverse proxy under a prefix |
+
+The logbook reads the bridge's retained `jollymec/<id>/state` and
+`jollymec/<id>/counters` topics (and `availability`); it publishes only
+`jollymec/<id>/set/service` with payload `done` when you mark a service task as
+done.
+
+### Backup
+
+The Settings page has a **Download backup** button (a `.tar.gz` of the database
+and `files/`). You can also back up from the host: stop writes or copy a
+consistent SQLite snapshot, plus the `files/` directory:
+
+```bash
+sqlite3 /path/to/logbook.db ".backup '/path/to/logbook-backup.db'"
+```
+
 ## Development
 
 ```bash

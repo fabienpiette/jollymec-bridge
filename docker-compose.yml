@@ -35,3 +35,30 @@ services:
       - no-new-privileges:true
     cap_drop: [ALL]
     mem_limit: 64m
+
+  # jollymec-logbook:
+  #   image: ghcr.io/fabienpiette/jollymec-logbook:latest
+  #   container_name: jollymec-logbook
+  #   restart: unless-stopped
+  #   ports:
+  #     - "8080:8080"
+  #   environment:
+  #     MODULE_ID: "2c3ae8123456"              # same module as the bridge
+  #     MQTT_URL: "tcp://homeassistant.local:1883"
+  #     MQTT_USER: ${MQTT_USER:?set MQTT_USER}
+  #     MQTT_PASSWORD: ${MQTT_PASSWORD:?set MQTT_PASSWORD}
+  #     STOVE_LANGUAGE: "en"                   # en | fr
+  #     TZ: "Europe/Paris"
+  #     # GOTIFY_URL: "http://gotify.lan:8083"  # optional: maintenance reminders
+  #     # GOTIFY_TOKEN: ${GOTIFY_TOKEN}
+  #     # USER_HEADER: "Remote-User"           # empty disables
+  #   volumes:
+  #     - logbook-data:/data
+  #   read_only: true
+  #   cap_drop: [ALL]
+  #   security_opt:
+  #     - no-new-privileges:true
+  #   mem_limit: 64m
+
+# volumes:
+#   logbook-data:
