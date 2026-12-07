@@ -1,0 +1,45 @@
+{{ define "content" }}
+<div class="page-header">
+  <h2>{{ .Task.Name }}</h2>
+  <div class="actions">
+    <a href="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/edit" class="btn btn-secondary">{{ t "edit" }}</a>
+  </div>
+</div>
+
+<div class="task-detail">
+  <p><span class="task-state">{{ .Task.StateLabel }}</span> {{ .Task.DueText }}</p>
+  <progress value="{{ .Task.Progress }}" max="100">{{ .Task.ProgressLabel }}</progress>
+  <p>{{ .Task.EveryText }}</p>
+  <p>{{ .Task.LastDoneText }}</p>
+  {{ if .Task.Notes }}<p class="task-notes">{{ .Task.Notes }}</p>{{ end }}
+</div>
+
+<form method="post" action="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/done"
+      hx-post="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/done" class="task-done-form">
+  <input type="text" name="note" placeholder="{{ t "entry.notes" }}">
+  <input type="text" name="cost" placeholder="{{ t "entry.cost" }}" inputmode="decimal">
+  <button type="submit" class="btn btn-primary" hx-disabled-elt="this">{{ t "tasks.mark_done" }}</button>
+</form>
+
+<section class="task-history">
+  <h3>{{ t "tasks.history" }}</h3>
+  {{ range .History }}
+  <div class="entry">
+    <div class="entry-header">
+      <span class="entry-date">{{ date .At }}</span>
+      <span class="entry-type">{{ .TypeLabel }}</span>
+      <span class="entry-title">{{ .Title }}</span>
+    </div>
+    {{ if .Notes }}<div class="entry-notes">{{ .Notes }}</div>{{ end }}
+    {{ if .Cost }}<div class="entry-cost">{{ .Cost }}</div>{{ end }}
+    {{ if .BurnHours }}<div class="entry-hours">{{ .BurnHours }} h</div>{{ end }}
+  </div>
+  {{ else }}
+  <p class="empty">{{ t "tasks.never_done" }}</p>
+  {{ end }}
+</section>
+
+<form method="post" action="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/delete" class="form-inline">
+  <button type="submit" class="btn btn-danger">{{ t "tasks.delete" }}</button>
+</form>
+{{ end }}

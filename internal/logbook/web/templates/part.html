@@ -1,0 +1,72 @@
+{{ define "content" }}
+<div class="page-header">
+  <h2>{{ .Part.Name }}</h2>
+  <div class="actions">
+    <a href="{{ url .BasePath "parts" }}/{{ .Part.ID }}/edit" class="btn btn-secondary">{{ t "edit" }}</a>
+    <a href="{{ url .BasePath "parts" }}/{{ .Part.ID }}/install" class="btn btn-primary">{{ t "parts.install_new" }}</a>
+  </div>
+</div>
+
+<dl class="part-info">
+  {{ if .Part.Reference }}<dt>{{ t "parts.reference" }}</dt><dd>{{ .Part.Reference }}</dd>{{ end }}
+  {{ if .Part.Manufacturer }}<dt>{{ t "parts.manufacturer" }}</dt><dd>{{ .Part.Manufacturer }}</dd>{{ end }}
+  {{ if .Part.Supplier }}<dt>{{ t "parts.supplier" }}</dt><dd>{{ .Part.Supplier }}</dd>{{ end }}
+  {{ if .Part.SupplierURL }}<dt>{{ t "parts.supplier_url" }}</dt><dd><a href="{{ .Part.SupplierURL }}">{{ .Part.SupplierURL }}</a></dd>{{ end }}
+  {{ if .Part.UsualPrice }}<dt>{{ t "parts.usual_price" }}</dt><dd>{{ .Part.UsualPrice }}</dd>{{ end }}
+  {{ if .Part.Notes }}<dt>{{ t "parts.notes" }}</dt><dd>{{ .Part.Notes }}</dd>{{ end }}
+</dl>
+{{ if .Part.Archived }}<p class="badge">{{ t "parts.archived" }}</p>{{ end }}
+
+<section class="part-current">
+  <h3>{{ t "parts.current" }}</h3>
+  {{ if .Current }}
+  <p>{{ t "parts.in_place_since" .Current.SinceText }}</p>
+  <p>{{ .Current.AgeText }}</p>
+  {{ else }}
+  <p class="muted">{{ t "parts.not_installed" }}</p>
+  {{ end }}
+</section>
+
+{{ if .HasAverage }}
+<section class="part-average">
+  <h3>{{ t "parts.average_lifespan" }}</h3>
+  <p>{{ .AverageDaysText }}{{ if .AverageHoursText }} · {{ .AverageHoursText }}{{ end }}</p>
+</section>
+{{ end }}
+
+<section class="part-history">
+  <h3>{{ t "parts.history" }}</h3>
+  {{ if .Installations }}
+  <table class="part-history-table">
+    <thead>
+      <tr>
+        <th>{{ t "parts.installed_at" }}</th>
+        <th>{{ t "parts.removed_at" }}</th>
+        <th>{{ t "parts.lifespan" }}</th>
+        <th>{{ t "parts.price" }}</th>
+        <th>{{ t "parts.supplier" }}</th>
+        <th>{{ t "parts.removal_reason" }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{ range .Installations }}
+      <tr>
+        <td>{{ .InstalledText }}</td>
+        <td>{{ .RemovedText }}</td>
+        <td>{{ .DaysText }} · {{ .HoursText }}</td>
+        <td>{{ .Price }}</td>
+        <td>{{ .Supplier }}</td>
+        <td>{{ .RemovalReason }}</td>
+      </tr>
+      {{ end }}
+    </tbody>
+  </table>
+  {{ else }}
+  <p class="empty">{{ t "parts.not_installed" }}</p>
+  {{ end }}
+</section>
+
+<form method="post" action="{{ url .BasePath "parts" }}/{{ .Part.ID }}/archive" class="form-inline">
+  <button type="submit" class="btn btn-secondary">{{ t "parts.archive" }}</button>
+</form>
+{{ end }}

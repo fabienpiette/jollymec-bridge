@@ -7,8 +7,10 @@ import (
 	"html/template"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -164,6 +166,42 @@ func formatFloat(lang stove.Language, v float64) string {
 		formatted = strings.ReplaceAll(formatted, ".", ",")
 	}
 	return formatted
+}
+
+// formatCompact formats a float with at most one decimal, dropping a trailing
+// ".0" so that whole values read naturally ("1340" not "1340.0").
+func formatCompact(lang stove.Language, v float64) string {
+	rounded := math.Round(v)
+	var s string
+	if math.Abs(v-rounded) < 0.05 {
+		s = strconv.FormatFloat(rounded, 'f', 0, 64)
+	} else {
+		s = fmt.Sprintf("%.1f", v)
+	}
+	if lang == stove.French {
+		s = strings.ReplaceAll(s, ".", ",")
+	}
+	return s
+}
+
+// formatDecimal formats cents as a plain decimal (no currency) for form inputs.
+func formatDecimal(cents int64, lang stove.Language) string {
+	s := fmt.Sprintf("%.2f", float64(cents)/100)
+	if lang == stove.French {
+		s = strings.ReplaceAll(s, ".", ",")
+	}
+	return s
+}
+
+// progressPercent clamps a 0..1 progress ratio to a percentage for <progress>.
+func progressPercent(p float64) int {
+	if math.IsNaN(p) || p <= 0 {
+		return 0
+	}
+	if p >= 1 {
+		return 100
+	}
+	return int(math.Round(p * 100))
 }
 
 // dateOnly formats a time as YYYY-MM-DD.
