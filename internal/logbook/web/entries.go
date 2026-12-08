@@ -18,7 +18,7 @@ import (
 // handleEntryExtras handles part installation and task completion for an entry.
 // It returns an error if any operation fails (except for silent failures like task not found).
 func handleEntryExtras(ctx context.Context, d Deps, entryID int64, entryAt time.Time,
-	install *store.Installation, replaceCurrent bool, completedTaskIDs []int64) error {
+	install *store.Installation, replaceCurrent, fromStock bool, completedTaskIDs []int64) error {
 	var firstErr error
 
 	// Handle part installation
@@ -32,7 +32,7 @@ func handleEntryExtras(ctx context.Context, d Deps, entryID int64, entryAt time.
 		if hours != nil {
 			install.InstalledHours = *hours
 		}
-		if _, err := d.Store.Install(ctx, *install, replaceCurrent, "replaced"); err != nil {
+		if _, err := installMaybeFromStock(ctx, d, *install, fromStock, replaceCurrent, "replaced"); err != nil {
 			if firstErr == nil {
 				firstErr = fmt.Errorf("failed to install part: %w", err)
 			}
@@ -121,13 +121,10 @@ func handleNewEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templater
 		return
 	}
 
-	var partsDisplay []partDisplay
-	for _, p := range parts {
-		partsDisplay = append(partsDisplay, partDisplay{
-			ID:        p.ID,
-			Name:      p.Name,
-			Reference: p.Reference,
-		})
+	partsDisplay, err := entryPartOptions(ctx, d, parts)
+	if err != nil {
+		http.Error(w, "failed to get stock", http.StatusInternalServerError)
+		return
 	}
 
 	// Get tasks that can be marked done
@@ -265,9 +262,10 @@ func handleEditEntry(w http.ResponseWriter, r *http.Request, d Deps, t *template
 		return
 	}
 
-	var partsDisplay []partDisplay
-	for _, p := range parts {
-		partsDisplay = append(partsDisplay, partDisplay{ID: p.ID, Name: p.Name, Reference: p.Reference})
+	partsDisplay, err := entryPartOptions(ctx, d, parts)
+	if err != nil {
+		http.Error(w, "failed to get stock", http.StatusInternalServerError)
+		return
 	}
 
 	// Get tasks
@@ -511,7 +509,7 @@ func handleUpdateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 
 	// Handle part installation and task completions
 	// Note: we use the entry's At time for installation
-	if err := handleEntryExtras(ctx, d, id, entry.At, install, replaceCurrent, completedTaskIDs); err != nil {
+	if err := handleEntryExtras(ctx, d, id, entry.At, install, replaceCurrent, formValues["from_stock"] == "on", completedTaskIDs); err != nil {
 		// Don't fail the update, but log the error
 		slog.Warn("failed to process entry extras", "entry_id", id, "err", err)
 	}
@@ -619,7 +617,7 @@ func handleCreateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 
 	// Handle part installation and task completions
 	// Note: we use the entry's At time for installation
-	if err := handleEntryExtras(ctx, d, id, at, install, replaceCurrent, completedTaskIDs); err != nil {
+	if err := handleEntryExtras(ctx, d, id, at, install, replaceCurrent, formValues["from_stock"] == "on", completedTaskIDs); err != nil {
 		// Don't fail the creation, but log the error
 		slog.Warn("failed to process entry extras", "entry_id", id, "err", err)
 	}
@@ -695,9 +693,10 @@ func handleCreateEntryWithErrors(w http.ResponseWriter, r *http.Request, d Deps,
 		return
 	}
 
-	var partsDisplay []partDisplay
-	for _, p := range parts {
-		partsDisplay = append(partsDisplay, partDisplay{ID: p.ID, Name: p.Name, Reference: p.Reference})
+	partsDisplay, err := entryPartOptions(ctx, d, parts)
+	if err != nil {
+		http.Error(w, "failed to get stock", http.StatusInternalServerError)
+		return
 	}
 
 	var tasksDisplay []taskDisplay

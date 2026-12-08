@@ -1201,3 +1201,14 @@ fieldset.purchase-line {
 .cost-shipping td:first-child {
   font-style: italic;
 }
+
+.part-stock {
+  display: inline-block;
+  color: var(--sage);
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+
+.part-list .part-stock {
+  margin-left: 0.5rem;
+}

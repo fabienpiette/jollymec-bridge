@@ -66,6 +66,7 @@ type taskPageData struct {
 	templateData
 	Task    taskRow
 	History []entryDisplay
+	Stock   string // for a task linked to a part
 }
 
 type taskFormFields struct {
@@ -303,6 +304,14 @@ func handleViewTask(w http.ResponseWriter, r *http.Request, d Deps, t *templater
 		templateData: newTemplateData(r, d),
 		Task:         taskToRow(task, st, ok, d),
 		History:      historyDisplay,
+	}
+	if task.PartID != nil {
+		n, err := d.Store.Stock(ctx, *task.PartID)
+		if err != nil {
+			http.Error(w, "failed to get stock", http.StatusInternalServerError)
+			return
+		}
+		data.Stock = stockText(d.Lang, n)
 	}
 	data.PageTitle = task.Name
 	if err := t.renderPage(w, "task.html", data); err != nil {

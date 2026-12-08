@@ -23,6 +23,15 @@
     {{ if .Errors.installed_hours }}<span class="error">{{ .Errors.installed_hours }}</span>{{ end }}
   </div>
 
+  {{ with .FromStock }}
+  <div class="form-group">
+    <label>
+      <input type="checkbox" name="from_stock" checked>
+      {{ .Text }}
+    </label>
+  </div>
+  {{ end }}
+
   <div class="form-group">
     <label for="price">{{ t "parts.price" }}</label>
     <input type="text" id="price" name="price" value="{{ .Price }}" placeholder="0.00" inputmode="decimal">

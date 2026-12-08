@@ -55,7 +55,7 @@
       <select name="part_id" id="part_id">
         <option value="">{{ t "none" }}</option>
         {{ range .Parts }}
-        <option value="{{ .ID }}" {{ if eq .ID $.Entry.PartID }}selected{{ end }}>{{ .Name }} ({{ .Reference }})</option>
+        <option value="{{ .ID }}" {{ if eq .ID $.Entry.PartID }}selected{{ end }}>{{ .Name }}{{ if .Reference }} ({{ .Reference }}){{ end }}{{ with .Stock }} — {{ . }}{{ end }}</option>
         {{ end }}
       </select>
     </div>
@@ -67,6 +67,12 @@
       <label>
         <input type="checkbox" name="replace_current" {{ if .Entry.ReplaceCurrent }}checked{{ end }}>
         {{ t "entry.replace_current" }}
+      </label>
+    </div>
+    <div class="form-group">
+      <label>
+        <input type="checkbox" name="from_stock" checked>
+        {{ t "stock.take" }}
       </label>
     </div>
   </div>

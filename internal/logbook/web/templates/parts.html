@@ -14,6 +14,7 @@
   <li class="part-card">
     <a class="part-name" href="{{ url $.BasePath "parts" }}/{{ .ID }}">{{ .Name }}</a>
     {{ if .Reference }}<span class="part-reference">{{ .Reference }}</span>{{ end }}
+    {{ with .Stock }}<span class="part-stock">{{ . }}</span>{{ end }}
     {{ if .Current }}
     <div class="part-current">
       {{ t "parts.in_place_since" .Current.SinceText }} · {{ .Current.AgeText }}

@@ -22,6 +22,7 @@ const (
 type kvStore interface {
 	GetKV(ctx context.Context, key string) (string, bool, error)
 	SetKV(ctx context.Context, key, value string) error
+	Stock(ctx context.Context, partID int64) (int, error)
 }
 
 // Sender delivers a reminder message (fire and forget).
@@ -89,9 +90,20 @@ func (n *Notifier) check(ctx context.Context, st Status) error {
 		prio = priorityDue
 	}
 	name := st.Task.Name
+	body := i18n.T(n.lang, "remind."+string(st.State)+".body", name)
+	if st.Task.PartID != nil {
+		// "Do I have a spare?" is the question a reminder raises.
+		if stock, err := n.kv.Stock(ctx, *st.Task.PartID); err == nil {
+			if stock > 0 {
+				body += " " + i18n.T(n.lang, "stock.count", stock) + "."
+			} else {
+				body += " " + i18n.T(n.lang, "stock.none") + "."
+			}
+		}
+	}
 	n.sender.Notify(notify.Message{
 		Title:    i18n.T(n.lang, "remind."+string(st.State), name),
-		Body:     i18n.T(n.lang, "remind."+string(st.State)+".body", name),
+		Body:     body,
 		Priority: prio,
 	})
 	return nil

@@ -478,6 +478,7 @@ type partDisplay struct {
 	ID        int64
 	Name      string
 	Reference string
+	Stock     string // "1 en stock", empty when none
 }
 
 type taskDisplay struct {
