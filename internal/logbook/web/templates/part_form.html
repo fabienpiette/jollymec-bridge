@@ -1,4 +1,7 @@
 {{ define "content" }}
+<div class="page-header">
+  <h2>{{ .PageTitle }}</h2>
+</div>
 <form method="post" action="{{ if .IsEdit }}{{ url .BasePath "parts" }}/{{ .Part.ID }}{{ else }}{{ url .BasePath "parts" }}{{ end }}">
   <div class="form-group">
     <label for="name">{{ t "parts.name" }}</label>
