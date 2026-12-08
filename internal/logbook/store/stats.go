@@ -62,10 +62,14 @@ type CostLine struct {
 type CostReport struct {
 	ByYear, ByType, ByPart []CostLine
 	Total                  int64
+	// ShippingCents is the purchases' shipping (VAT included). It is part of
+	// the purchase entries' cost, shown apart from the per-part lines.
+	ShippingCents int64
 }
 
-// Costs sums entry costs (deleted entries excluded, hidden included) and
-// installation prices, bucketing years in loc.
+// Costs sums entry costs (deleted entries excluded, hidden included) and the
+// prices of installations not drawn from stock, bucketing years in loc. A
+// purchase counts once, through its entry; ByPart also lists purchase lines.
 func (s *Store) Costs(ctx context.Context, loc *time.Location) (CostReport, error) {
 	if loc == nil {
 		loc = time.Local
@@ -110,7 +114,7 @@ func (s *Store) Costs(ctx context.Context, loc *time.Location) (CostReport, erro
 
 	rows, err = s.db.QueryContext(ctx,
 		`SELECT i.installed_at, p.name, i.price_cents FROM installation i JOIN part p ON p.id = i.part_id
-		 WHERE i.price_cents IS NOT NULL`)
+		 WHERE i.price_cents IS NOT NULL AND i.purchase_line_id IS NULL`)
 	if err != nil {
 		return rep, err
 	}
@@ -134,6 +138,31 @@ func (s *Store) Costs(ctx context.Context, loc *time.Location) (CostReport, erro
 		return rep, err
 	}
 	if err := rows.Err(); err != nil {
+		return rep, err
+	}
+
+	rows, err = s.db.QueryContext(ctx,
+		`SELECT p.name, SUM(l.quantity * l.unit_cents) FROM purchase_line l
+		 JOIN part p ON p.id = l.part_id JOIN purchase pu ON pu.id = l.purchase_id JOIN entry e ON e.id = pu.entry_id
+		 WHERE e.deleted_at IS NULL GROUP BY p.id`)
+	if err != nil {
+		return rep, err
+	}
+	for rows.Next() {
+		var name string
+		var c int64
+		if err := rows.Scan(&name, &c); err != nil {
+			rows.Close()
+			return rep, err
+		}
+		parts[name] += c
+	}
+	if err := rows.Close(); err != nil {
+		return rep, err
+	}
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(pu.shipping_cents), 0) FROM purchase pu JOIN entry e ON e.id = pu.entry_id
+		 WHERE e.deleted_at IS NULL`).Scan(&rep.ShippingCents); err != nil {
 		return rep, err
 	}
 

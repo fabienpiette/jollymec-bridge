@@ -186,6 +186,8 @@ func (f *failingKV) SetKV(_ context.Context, k, v string) error {
 	return nil
 }
 
+func (f *failingKV) Stock(context.Context, int64) (int, error) { return 0, nil }
+
 func TestNotifierContinuesAfterError(t *testing.T) {
 	ctx, rec := context.Background(), &recorder{}
 	kv := &failingKV{failKey: "remind:1:never", m: map[string]string{}}
@@ -202,5 +204,44 @@ func TestNotifierContinuesAfterError(t *testing.T) {
 	}
 	if kv.m["remind:2:never"] != "due" {
 		t.Errorf("B not recorded: %v", kv.m)
+	}
+}
+
+func TestReminderBodyMentionsStock(t *testing.T) {
+	s, ctx, rec := openStore(t), context.Background(), &recorder{}
+	part, err := s.AddPart(ctx, store.Part{Name: "Joint de porte"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := NewNotifier(s, rec, stove.French)
+	task := store.Task{ID: 3, Name: "Changer le joint", EveryHours: fptr(100), WarnRatio: 0.1, Enabled: true, PartID: &part}
+	if err := n.Check(ctx, status(task, Soon)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreatePurchase(ctx, store.NewPurchase{At: time.Now(), Title: "x", Supplier: "S", Source: "manual",
+		Lines: []store.NewPurchaseLine{{PartID: &part, Quantity: 1, UnitCents: 1800}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.Check(ctx, status(task, Due)); err != nil {
+		t.Fatal(err)
+	}
+	msgs := rec.all()
+	if len(msgs) != 2 {
+		t.Fatalf("messages = %+v", msgs)
+	}
+	if !strings.Contains(msgs[0].Body, "Aucun en stock : à commander") {
+		t.Errorf("soon body = %q", msgs[0].Body)
+	}
+	if !strings.Contains(msgs[1].Body, "1 en stock") {
+		t.Errorf("due body = %q", msgs[1].Body)
+	}
+}
+
+func TestReminderWithoutPartHasNoStock(t *testing.T) {
+	s, ctx, rec := openStore(t), context.Background(), &recorder{}
+	task := store.Task{ID: 4, Name: "Ramonage", EveryHours: fptr(100), WarnRatio: 0.1, Enabled: true}
+	NewNotifier(s, rec, stove.French).Check(ctx, status(task, Due))
+	if msgs := rec.all(); len(msgs) != 1 || strings.Contains(msgs[0].Body, "stock") {
+		t.Fatalf("messages = %+v", msgs)
 	}
 }

@@ -16,6 +16,7 @@
   {{ if .Part.Notes }}<dt>{{ t "parts.notes" }}</dt><dd>{{ .Part.Notes }}</dd>{{ end }}
 </dl>
 {{ if .Part.Archived }}<p class="badge">{{ t "parts.archived" }}</p>{{ end }}
+{{ with .Stock }}<p class="part-stock">{{ . }}</p>{{ end }}
 
 <section class="part-current">
   <h3>{{ t "parts.current" }}</h3>
@@ -65,6 +66,34 @@
   <p class="empty">{{ t "parts.not_installed" }}</p>
   {{ end }}
 </section>
+
+{{ if .Purchases }}
+<section class="part-purchases">
+  <h3>{{ t "stock.purchases" }}</h3>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>{{ t "stock.bought" }}</th>
+        <th>{{ t "purchase.supplier" }}</th>
+        <th class="numeric">{{ t "stock.qty" }}</th>
+        <th class="numeric">{{ t "stock.unit" }}</th>
+        <th class="numeric">{{ t "purchase.used" }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{ range .Purchases }}
+      <tr>
+        <td><a href="{{ url $.BasePath "entries" }}/{{ .EntryID }}">{{ day .At }} {{ month .At }}</a></td>
+        <td>{{ .Supplier }}</td>
+        <td class="numeric">{{ .Qty }}</td>
+        <td class="numeric">{{ .Unit }}</td>
+        <td class="numeric">{{ .Used }}</td>
+      </tr>
+      {{ end }}
+    </tbody>
+  </table>
+</section>
+{{ end }}
 
 <form method="post" action="{{ url .BasePath "parts" }}/{{ .Part.ID }}/archive" class="form-inline">
   <button type="submit" class="btn btn-secondary">{{ t "parts.archive" }}</button>

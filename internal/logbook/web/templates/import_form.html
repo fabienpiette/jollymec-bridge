@@ -1,0 +1,23 @@
+{{ define "content" }}
+<div class="page-header">
+  <h2>{{ t "purchase.import" }}</h2>
+</div>
+
+{{ if .DuplicateID }}
+<p class="notice notice-info">{{ t "purchase.duplicate" }} <a href="{{ url .BasePath "entries" }}/{{ .DuplicateID }}">{{ t "purchase.duplicate_link" }}</a></p>
+{{ end }}
+{{ with .Message }}<p class="notice notice-warn" role="alert">{{ . }}</p>{{ end }}
+
+<form method="post" action="{{ url .BasePath "purchases/import" }}" enctype="multipart/form-data">
+  <p class="muted">{{ t "purchase.import_hint" }}</p>
+  <div class="form-group">
+    <label for="file">{{ t "purchase.file" }}</label>
+    <input type="file" id="file" name="file" accept="application/pdf" required>
+  </div>
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary" hx-disabled-elt="this">{{ t "purchase.read" }}</button>
+    <a href="{{ url .BasePath "purchases/new" }}" class="btn btn-secondary">{{ t "purchase.new" }}</a>
+    <a href="{{ url .BasePath "parts" }}" class="btn btn-secondary">{{ t "cancel" }}</a>
+  </div>
+</form>
+{{ end }}

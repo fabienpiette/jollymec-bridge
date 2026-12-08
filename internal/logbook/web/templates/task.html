@@ -14,6 +14,7 @@
     <span>{{ .Task.LastDoneText }}</span>
   </div>
   {{ if .Task.Notes }}<p class="task-notes">{{ .Task.Notes }}</p>{{ end }}
+  {{ with .Stock }}<p class="part-stock">{{ . }}</p>{{ end }}
 
   <form method="post" action="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/done"
         hx-post="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/done" class="task-done-form">

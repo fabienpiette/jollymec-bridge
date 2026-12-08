@@ -77,3 +77,57 @@ func TestCostsTotals(t *testing.T) {
 		t.Fatalf("ByYear %+v", r.ByYear)
 	}
 }
+
+func costLine(lines []CostLine, key string) int64 {
+	for _, l := range lines {
+		if l.Key == key {
+			return l.Cents
+		}
+	}
+	return -1
+}
+
+func TestCostsCountPurchaseOnceWhenInstalledFromStock(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	_, err := s.CreatePurchase(ctx, NewPurchase{At: date(2026, 10, 22), Title: "FAC/2026/13919", Supplier: "S", InvoiceNumber: "FAC/2026/13919",
+		Source: "import", ShippingCents: 1146, TotalCents: 6186,
+		Lines: []NewPurchaseLine{
+			{NewPart: &Part{Name: "Support droit", Reference: "G/602986"}, Quantity: 1, UnitCents: 2520},
+			{NewPart: &Part{Name: "Support gauche", Reference: "G/602950"}, Quantity: 1, UnitCents: 2520},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	installFromStock(t, s, partByRef(t, s, "G/602986").ID)
+	r, err := s.Costs(ctx, time.Local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Total != 6186 {
+		t.Fatalf("total = %d, want 6186 (counted once)", r.Total)
+	}
+	if got := costLine(r.ByType, "purchase"); got != 6186 {
+		t.Fatalf("by type purchase = %d", got)
+	}
+	if got := costLine(r.ByPart, "Support droit"); got != 2520 {
+		t.Fatalf("by part = %d (%+v)", got, r.ByPart)
+	}
+	if got := costLine(r.ByYear, "2026"); got != 6186 {
+		t.Fatalf("by year = %d", got)
+	}
+	if r.ShippingCents != 1146 {
+		t.Fatalf("shipping = %d", r.ShippingCents)
+	}
+}
+
+func TestCostsStillCountManualInstallations(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	pid, _ := s.AddPart(ctx, Part{Name: "Joint"})
+	if _, err := s.Install(ctx, Installation{PartID: pid, InstalledAt: date(2026, 2, 1), PriceCents: i64(1500)}, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := s.Costs(ctx, time.Local)
+	if r.Total != 1500 || costLine(r.ByPart, "Joint") != 1500 || r.ShippingCents != 0 {
+		t.Fatalf("report = %+v", r)
+	}
+}

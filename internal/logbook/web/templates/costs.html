@@ -87,6 +87,12 @@
           <td class="numeric">{{ .Money }}</td>
         </tr>
         {{ end }}
+        {{ with .Shipping }}
+        <tr class="cost-shipping">
+          <td>{{ t "costs.shipping" }}</td>
+          <td class="numeric">{{ . }}</td>
+        </tr>
+        {{ end }}
       </tbody>
     </table>
   </section>

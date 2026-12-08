@@ -35,6 +35,7 @@ type partRow struct {
 	Name      string
 	Reference string
 	Current   *installationDisplay
+	Stock     string // empty for parts never bought
 }
 
 // partInfo holds the editable identity of a part.
@@ -63,6 +64,16 @@ type partPageData struct {
 	HasAverage       bool
 	AverageDaysText  string
 	AverageHoursText string
+	Stock            string // empty for parts never bought
+	Purchases        []partPurchaseRow
+}
+
+type partPurchaseRow struct {
+	EntryID   int64
+	At        time.Time
+	Supplier  string
+	Qty, Used int
+	Unit      string
 }
 
 type partFormFields struct {
@@ -94,6 +105,8 @@ type installFormData struct {
 	Supplier       string
 	Notes          string
 	ReplaceCurrent bool
+	FromStock      *stockLine
+	Nonce          string
 	Errors         map[string]string
 }
 
@@ -202,11 +215,19 @@ func handleParts(w http.ResponseWriter, r *http.Request, d Deps, t *templater) {
 		http.Error(w, "failed to get parts", http.StatusInternalServerError)
 		return
 	}
+	stock, err := d.Store.StockByPart(ctx)
+	if err != nil {
+		http.Error(w, "failed to get stock", http.StatusInternalServerError)
+		return
+	}
 	now := time.Now()
 	hoursNow := currentHours(d)
 	rows := make([]partRow, 0, len(parts))
 	for _, p := range parts {
 		row := partRow{ID: p.ID, Name: p.Name, Reference: p.Reference}
+		if n, ok := stock[p.ID]; ok {
+			row.Stock = stockText(d.Lang, n)
+		}
 		current, err := d.Store.CurrentInstallation(ctx, p.ID)
 		if err != nil {
 			http.Error(w, "failed to get installations", http.StatusInternalServerError)
@@ -289,6 +310,19 @@ func handleViewPart(w http.ResponseWriter, r *http.Request, d Deps, t *templater
 		}
 	}
 	days, hours, hasAverage := d.averageLifespan(installations, now, hoursNow)
+	bought, err := d.Store.PurchaseLinesOfPart(ctx, id)
+	if err != nil {
+		http.Error(w, "failed to get purchases", http.StatusInternalServerError)
+		return
+	}
+	var purchases []partPurchaseRow
+	left := 0
+	for _, l := range bought {
+		unit := l.UnitCents
+		purchases = append(purchases, partPurchaseRow{EntryID: l.EntryID, At: l.At, Supplier: l.Supplier,
+			Qty: l.Quantity, Used: l.Used, Unit: formatCost(&unit, d.Lang, d.Currency)})
+		left += l.Left()
+	}
 	data := partPageData{
 		templateData:     newTemplateData(r, d),
 		Part:             partToInfo(part, d),
@@ -297,6 +331,10 @@ func handleViewPart(w http.ResponseWriter, r *http.Request, d Deps, t *templater
 		HasAverage:       hasAverage,
 		AverageDaysText:  days,
 		AverageHoursText: hours,
+		Purchases:        purchases,
+	}
+	if len(bought) > 0 {
+		data.Stock = stockText(d.Lang, left)
 	}
 	data.PageTitle = part.Name
 	if err := t.renderPage(w, "part.html", data); err != nil {
@@ -409,6 +447,13 @@ func handleInstallPartForm(w http.ResponseWriter, r *http.Request, d Deps, t *te
 		Supplier:       part.Supplier,
 		ReplaceCurrent: true,
 	}
+	if sl, err := oldestStock(ctx, d, id, time.Now()); err != nil {
+		http.Error(w, "failed to get stock", http.StatusInternalServerError)
+		return
+	} else if sl != nil {
+		data.FromStock = sl
+		data.Price = formatDecimal(sl.UnitCents, d.Lang)
+	}
 	if current, err := d.Store.CurrentInstallation(ctx, id); err != nil {
 		http.Error(w, "failed to get installation", http.StatusInternalServerError)
 		return
@@ -420,6 +465,7 @@ func handleInstallPartForm(w http.ResponseWriter, r *http.Request, d Deps, t *te
 		data.InstalledHours = formatCompact(d.Lang, *h)
 	}
 	data.PageTitle = info.Name
+	data.Nonce = newNonce()
 	if err := t.renderPage(w, "install_form.html", data); err != nil {
 		renderFailure(w, err)
 	}
@@ -462,6 +508,7 @@ func handleInstallPart(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 		disp := installationToDisplay(*current, time.Now(), currentHours(d), d)
 		data.Current = &disp
 	}
+	data.FromStock, _ = oldestStock(ctx, d, id, time.Now())
 
 	installedAt, err := parseDateTime(values["installed_at"], d.Loc)
 	if err != nil {
@@ -494,44 +541,46 @@ func handleInstallPart(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 		installedHours = *hours
 	}
 
-	entryID := int64(0)
-	if s := strings.TrimSpace(values["entry_id"]); s != "" {
-		if v, err := strconv.ParseInt(s, 10, 64); err == nil && v > 0 {
-			entryID = v
+	guardOnce(w, r, values["nonce"], func() string {
+		entryID := int64(0)
+		if s := strings.TrimSpace(values["entry_id"]); s != "" {
+			if v, err := strconv.ParseInt(s, 10, 64); err == nil && v > 0 {
+				entryID = v
+			}
 		}
-	}
-	if entryID == 0 {
-		entry := store.Entry{
-			At:     installedAt,
-			Type:   store.TypeRepair,
-			Title:  i18n.T(d.Lang, "parts.entry_title", part.Name),
-			By:     contextUser(r),
-			Source: "manual",
+		if entryID == 0 {
+			entry := store.Entry{
+				At:     installedAt,
+				Type:   store.TypeRepair,
+				Title:  i18n.T(d.Lang, "parts.entry_title", part.Name),
+				By:     contextUser(r),
+				Source: "manual",
+			}
+			if hours != nil {
+				entry.BurnHoursAt = hours
+			}
+			entryID, err = d.Store.AddEntry(ctx, entry)
+			if err != nil {
+				http.Error(w, "failed to create install entry", http.StatusInternalServerError)
+				return ""
+			}
 		}
-		if hours != nil {
-			entry.BurnHoursAt = hours
-		}
-		entryID, err = d.Store.AddEntry(ctx, entry)
-		if err != nil {
-			http.Error(w, "failed to create install entry", http.StatusInternalServerError)
-			return
-		}
-	}
 
-	in := store.Installation{
-		PartID:         id,
-		InstalledAt:    installedAt,
-		InstalledHours: installedHours,
-		PriceCents:     price,
-		Supplier:       strings.TrimSpace(values["supplier"]),
-		Notes:          values["notes"],
-		InstallEntryID: &entryID,
-	}
-	if _, err := d.Store.Install(ctx, in, data.ReplaceCurrent, "replaced"); err != nil {
-		http.Error(w, "failed to install part", http.StatusInternalServerError)
-		return
-	}
-	http.Redirect(w, r, joinBase(d.BasePath, "parts", strconv.FormatInt(id, 10)), http.StatusSeeOther)
+		in := store.Installation{
+			PartID:         id,
+			InstalledAt:    installedAt,
+			InstalledHours: installedHours,
+			PriceCents:     price,
+			Supplier:       strings.TrimSpace(values["supplier"]),
+			Notes:          values["notes"],
+			InstallEntryID: &entryID,
+		}
+		if _, err := installMaybeFromStock(ctx, d, in, values["from_stock"] == "on", data.ReplaceCurrent, "replaced"); err != nil {
+			http.Error(w, "failed to install part", http.StatusInternalServerError)
+			return ""
+		}
+		return joinBase(d.BasePath, "parts", strconv.FormatInt(id, 10))
+	})
 }
 
 func partFromForm(values map[string]string, d Deps) (store.Part, partFormFields, map[string]string) {
@@ -585,6 +634,7 @@ func renderPartFormStatus(w http.ResponseWriter, r *http.Request, d Deps, t *tem
 
 func renderInstallForm(w http.ResponseWriter, r *http.Request, d Deps, t *templater, data installFormData) {
 	data.PageTitle = data.Part.Name
+	data.Nonce = newNonce()
 	if err := t.renderPageStatus(w, http.StatusUnprocessableEntity, "install_form.html", data); err != nil {
 		renderFailure(w, err)
 	}

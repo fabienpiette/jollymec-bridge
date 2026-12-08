@@ -11,6 +11,7 @@
 {{ end }}
 
 <form method="post" action="{{ url .BasePath "parts" }}/{{ .Part.ID }}/install">
+  <input type="hidden" name="nonce" value="{{ .Nonce }}">
   <div class="form-group">
     <label for="installed_at">{{ t "parts.installed_at" }}</label>
     <input type="datetime-local" id="installed_at" name="installed_at" value="{{ .InstalledAt }}" required>
@@ -22,6 +23,15 @@
     <input type="text" id="installed_hours" name="installed_hours" value="{{ .InstalledHours }}" inputmode="decimal">
     {{ if .Errors.installed_hours }}<span class="error">{{ .Errors.installed_hours }}</span>{{ end }}
   </div>
+
+  {{ with .FromStock }}
+  <div class="form-group">
+    <label>
+      <input type="checkbox" name="from_stock" checked>
+      {{ .Text }}
+    </label>
+  </div>
+  {{ end }}
 
   <div class="form-group">
     <label for="price">{{ t "parts.price" }}</label>

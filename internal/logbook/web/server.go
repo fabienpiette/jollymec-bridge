@@ -6,6 +6,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"net/http"
@@ -50,6 +51,8 @@ type Deps struct {
 	PublishServiceDone func() error              // ingest.PublishServiceDone
 	Reminders          func(ctx context.Context) ([]ReminderStatus, error)
 	Status             func() StatusInfo // MQTT/Gotify/bridge status for settings
+	// ExtractInvoice reads a PDF into text tokens; nil means invoice.Extract.
+	ExtractInvoice func(r io.ReaderAt, size int64) ([]string, error)
 }
 
 // userKey is the context key for the user name.
@@ -195,6 +198,14 @@ func New(d Deps) http.Handler {
 	mux.Handle("POST /parts/{id}/install", withDeps(d, t, handleInstallPart))
 
 	// Maintenance tasks
+	mux.Handle("GET /purchases/import", withDeps(d, t, handleImportForm))
+	mux.Handle("POST /purchases/import", withDeps(d, t, handleImportUpload))
+	mux.Handle("POST /purchases", withDeps(d, t, handleCreatePurchase))
+	mux.Handle("GET /purchases/new", withDeps(d, t, handleNewPurchase))
+	mux.Handle("GET /purchases/line-row", withDeps(d, t, handleLineRow))
+	mux.Handle("GET /entries/{id}/purchase/edit", withDeps(d, t, handleEditPurchase))
+	mux.Handle("POST /entries/{id}/purchase", withDeps(d, t, handleUpdatePurchase))
+
 	mux.Handle("GET /tasks", withDeps(d, t, handleTasks))
 	mux.Handle("GET /tasks/new", withDeps(d, t, handleNewTask))
 	mux.Handle("POST /tasks", withDeps(d, t, handleCreateTask))

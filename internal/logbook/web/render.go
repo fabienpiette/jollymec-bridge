@@ -55,6 +55,9 @@ func newTemplater(lang stove.Language, currency string, loc *time.Location, base
 		"hours":     t.hours,
 		"add":       func(a, b int) int { return a + b },
 		"hasPrefix": strings.HasPrefix,
+		"addLine": func(base string, next int) addLineData {
+			return addLineData{URL: t.url(base, "purchases/line-row"), Next: next}
+		},
 		"contains": func(slice []int64, val int64) bool {
 			for _, v := range slice {
 				if v == val {
@@ -369,6 +372,8 @@ func sectionOf(path, basePath string) string {
 	switch first {
 	case "parts", "tasks", "costs", "settings":
 		return first
+	case "purchases":
+		return "parts"
 	}
 	return "journal"
 }
@@ -473,6 +478,7 @@ type partDisplay struct {
 	ID        int64
 	Name      string
 	Reference string
+	Stock     string // "1 en stock", empty when none
 }
 
 type taskDisplay struct {
@@ -505,6 +511,7 @@ type costsData struct {
 	ChartWidth  int
 	ChartHeight int
 	AriaLabel   string
+	Shipping    string // formatted; empty when no purchase had shipping
 }
 
 // settingsData holds data for the settings page.
@@ -563,6 +570,7 @@ func entryTypeLabel(t store.EntryType, lang stove.Language) string {
 		store.TypeAlarm:        "type.alarm",
 		store.TypeSummary:      "type.summary",
 		store.TypeNote:         "type.note",
+		store.TypePurchase:     "type.purchase",
 	}
 	if key, ok := keys[t]; ok {
 		return i18n.T(lang, key)
