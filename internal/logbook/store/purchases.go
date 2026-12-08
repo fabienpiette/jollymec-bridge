@@ -57,6 +57,9 @@ type NewPurchaseLine struct {
 	UnitHTCents *int64
 	TaxRateBP   *int
 	InstalledAt *time.Time
+	// LinkInstallationID attaches an installation typed by hand earlier to
+	// this line: its price then comes from the invoice and counts once.
+	LinkInstallationID *int64
 }
 
 // NewPurchase is a purchase to record.
@@ -87,6 +90,9 @@ func (p NewPurchase) validate() error {
 		}
 		if l.UnitCents < 0 {
 			return fmt.Errorf("line %d: negative price", i+1)
+		}
+		if l.InstalledAt != nil && l.LinkInstallationID != nil {
+			return fmt.Errorf("line %d: either a new installation date or an existing installation", i+1)
 		}
 	}
 	return nil
@@ -122,7 +128,7 @@ func (s *Store) CreatePurchase(ctx context.Context, p NewPurchase) (int64, error
 	if err != nil {
 		return 0, err
 	}
-	if err := insertLines(ctx, tx, purchaseID, entryID, p.Lines); err != nil {
+	if err := insertLines(ctx, tx, purchaseID, entryID, p.At, p.Lines); err != nil {
 		return 0, err
 	}
 	return entryID, tx.Commit()
@@ -144,7 +150,7 @@ func checkDuplicate(ctx context.Context, x execer, supplier, number string, exce
 	return nil
 }
 
-func insertLines(ctx context.Context, tx *sql.Tx, purchaseID, entryID int64, lines []NewPurchaseLine) error {
+func insertLines(ctx context.Context, tx *sql.Tx, purchaseID, entryID int64, at time.Time, lines []NewPurchaseLine) error {
 	created := map[string]int64{} // reference → part created in this call
 	for _, l := range lines {
 		var partID int64
@@ -179,8 +185,25 @@ func insertLines(ctx context.Context, tx *sql.Tx, purchaseID, entryID int64, lin
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE part SET usual_price_cents = ? WHERE id = ?`, l.UnitCents, partID); err != nil {
+		// The usual price is the latest purchase's, whatever the import order.
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE part SET usual_price_cents = ? WHERE id = ? AND NOT EXISTS (
+			   SELECT 1 FROM purchase_line l JOIN purchase p ON p.id = l.purchase_id JOIN entry e ON e.id = p.entry_id
+			   WHERE l.part_id = ? AND e.deleted_at IS NULL AND e.at > ?)`,
+			l.UnitCents, partID, partID, ts(at)); err != nil {
 			return err
+		}
+		if l.LinkInstallationID != nil {
+			res, err := tx.ExecContext(ctx,
+				`UPDATE installation SET purchase_line_id = ?, price_cents = ?
+				 WHERE id = ? AND part_id = ? AND purchase_line_id IS NULL`,
+				lineID, l.UnitCents, *l.LinkInstallationID, partID)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n != 1 {
+				return fmt.Errorf("installation %d cannot be linked to this line", *l.LinkInstallationID)
+			}
 		}
 		if l.InstalledAt != nil {
 			price := l.UnitCents
@@ -210,10 +233,10 @@ func installPast(ctx context.Context, tx *sql.Tx, in Installation) error {
 			return err
 		}
 		in.RemovedAt, in.RemovalReason = &t, "replaced"
-		_, err = installTx(ctx, tx, in, false, "")
+		_, err = installTx(ctx, tx, in, false, false, "")
 		return err
 	}
-	_, err := installTx(ctx, tx, in, true, "replaced")
+	_, err := installTx(ctx, tx, in, false, true, "replaced")
 	return err
 }
 
@@ -294,9 +317,13 @@ func (s *Store) PurchaseLinesOfPart(ctx context.Context, partID int64) ([]Purcha
 }
 
 // OldestStockLine returns the oldest purchase line of a part with units left
-// (first in, first out).
-func (s *Store) OldestStockLine(ctx context.Context, partID int64) (PurchaseLineView, bool, error) {
-	ls, err := s.queryLines(ctx, `l.part_id = ?`, `e.at, l.id`, partID)
+// (first in, first out), bought on or before installedAt: a spare bought
+// later cannot have been the one installed.
+func (s *Store) OldestStockLine(ctx context.Context, partID int64, installedAt time.Time) (PurchaseLineView, bool, error) {
+	// Purchases are dated at local midnight; compare by day.
+	y, m, d := installedAt.Date()
+	endOfDay := time.Date(y, m, d, 23, 59, 59, 0, installedAt.Location())
+	ls, err := s.queryLines(ctx, `l.part_id = ? AND e.at <= ?`, `e.at, l.id`, partID, ts(endOfDay))
 	if err != nil {
 		return PurchaseLineView{}, false, err
 	}
@@ -394,14 +421,14 @@ func (s *Store) ReplacePurchase(ctx context.Context, entryID int64, p NewPurchas
 		return err
 	}
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE entry SET at = ?, title = ?, cost_cents = ?, updated_at = ? WHERE id = ?`,
-		ts(p.At), p.Title, p.TotalCents, ts(time.Now()), entryID); err != nil {
+		`UPDATE entry SET at = ?, title = ?, notes = ?, cost_cents = ?, updated_at = ? WHERE id = ?`,
+		ts(p.At), p.Title, p.Notes, p.TotalCents, ts(time.Now()), entryID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM purchase_line WHERE purchase_id = ?`, purchaseID); err != nil {
 		return err
 	}
-	if err := insertLines(ctx, tx, purchaseID, entryID, p.Lines); err != nil {
+	if err := insertLines(ctx, tx, purchaseID, entryID, p.At, p.Lines); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -419,4 +446,10 @@ func deletePurchase(ctx context.Context, tx *sql.Tx, entryID int64) error {
 	}
 	_, err = tx.ExecContext(ctx, `DELETE FROM purchase WHERE entry_id = ?`, entryID)
 	return err
+}
+
+// ManualInstallations lists a part's installations typed by hand (not drawn
+// from a purchase), newest first: candidates to link to an invoice line.
+func (s *Store) ManualInstallations(ctx context.Context, partID int64) ([]Installation, error) {
+	return s.queryInstallations(ctx, `part_id = ? AND ? = part_id AND purchase_line_id IS NULL`, partID)
 }

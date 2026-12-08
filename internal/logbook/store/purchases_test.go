@@ -230,14 +230,14 @@ func TestOldestStockLineIsFIFO(t *testing.T) {
 	}
 	mk(date(2026, 10, 22), "B", 2520) // created first, but newer
 	mk(date(2025, 7, 3), "A", 2400)
-	l, ok, err := s.OldestStockLine(ctx, pid)
+	l, ok, err := s.OldestStockLine(ctx, pid, date(2030, 1, 1))
 	if err != nil || !ok || l.UnitCents != 2400 || !l.At.Equal(date(2025, 7, 3)) {
 		t.Fatalf("oldest = %+v %v %v", l, ok, err)
 	}
 	if _, err := s.Install(ctx, Installation{PartID: pid, InstalledAt: date(2026, 11, 1), PurchaseLineID: &l.ID, PriceCents: &l.UnitCents}, true, "replaced"); err != nil {
 		t.Fatal(err)
 	}
-	l2, ok, _ := s.OldestStockLine(ctx, pid)
+	l2, ok, _ := s.OldestStockLine(ctx, pid, date(2030, 1, 1))
 	if !ok || l2.UnitCents != 2520 {
 		t.Fatalf("next = %+v", l2)
 	}
@@ -256,7 +256,7 @@ func TestInstallFromEmptyLineRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	set := partByRef(t, s, "G/SET/9")
-	l, ok, _ := s.OldestStockLine(ctx, set.ID)
+	l, ok, _ := s.OldestStockLine(ctx, set.ID, date(2030, 1, 1))
 	if !ok {
 		t.Fatal("no stock line")
 	}
@@ -270,7 +270,7 @@ func TestInstallFromEmptyLineRefused(t *testing.T) {
 	if n := stockOf(t, s, set.ID); n != 0 {
 		t.Fatalf("stock = %d", n)
 	}
-	if _, ok, _ := s.OldestStockLine(ctx, set.ID); ok {
+	if _, ok, _ := s.OldestStockLine(ctx, set.ID, date(2030, 1, 1)); ok {
 		t.Fatal("empty line still offered")
 	}
 }
@@ -281,7 +281,7 @@ func TestInstallFromAnotherPartsLineRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	set, screw := partByRef(t, s, "G/SET/9"), partByRef(t, s, "VITI/149")
-	l, _, _ := s.OldestStockLine(ctx, set.ID)
+	l, _, _ := s.OldestStockLine(ctx, set.ID, date(2030, 1, 1))
 	if _, err := s.Install(ctx, Installation{PartID: screw.ID, InstalledAt: date(2026, 1, 1), PurchaseLineID: &l.ID}, false, ""); !errors.Is(err, ErrNoStock) {
 		t.Fatalf("err = %v", err)
 	}
@@ -289,7 +289,7 @@ func TestInstallFromAnotherPartsLineRefused(t *testing.T) {
 
 func installFromStock(t *testing.T, s *Store, partID int64) {
 	t.Helper()
-	l, ok, err := s.OldestStockLine(context.Background(), partID)
+	l, ok, err := s.OldestStockLine(context.Background(), partID, date(2030, 1, 1))
 	if err != nil || !ok {
 		t.Fatalf("no stock: %v", err)
 	}
@@ -372,7 +372,7 @@ func TestStockIgnoresDeletedPurchases(t *testing.T) {
 	if n := stockOf(t, s, set.ID); n != 0 {
 		t.Fatalf("stock = %d", n)
 	}
-	if _, ok, _ := s.OldestStockLine(ctx, set.ID); ok {
+	if _, ok, _ := s.OldestStockLine(ctx, set.ID, date(2030, 1, 1)); ok {
 		t.Fatal("deleted purchase offered")
 	}
 	if _, ok, _ := s.PurchaseByNumber(ctx, "La Centrale du Poêle", "FAC/2025/08560"); ok {
@@ -444,5 +444,121 @@ func TestEntryCannotBecomePurchase(t *testing.T) {
 	e.Type = TypePurchase
 	if err := s.UpdateEntry(ctx, e); err == nil {
 		t.Fatal("UpdateEntry turned a note into a purchase")
+	}
+}
+
+// --- final review fixes ---
+
+func TestPastInstallAtImportLeavesHoursUnknown(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	p := invoice2025()
+	when := date(2025, time.July, 10)
+	p.Lines[0].InstalledAt = &when
+	if _, err := s.CreatePurchase(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	set := partByRef(t, s, "G/SET/9")
+	every := 1000.0
+	tid, err := s.AddTask(ctx, Task{Name: "Vermiculite", EveryHours: &every, PartID: &set.ID, WarnRatio: 0.1, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Install(ctx, Installation{PartID: set.ID, InstalledAt: date(2024, 1, 1), InstalledHours: 500}, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	when2 := date(2025, time.August, 1)
+	p2 := NewPurchase{At: date(2025, 7, 30), Title: "y", Supplier: "S", Source: "manual",
+		Lines: []NewPurchaseLine{{PartID: &set.ID, Quantity: 1, UnitCents: 7000, InstalledAt: &when2}}}
+	if _, err := s.CreatePurchase(ctx, p2); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := s.Task(ctx, tid)
+	if task.LastDoneHours != nil {
+		t.Fatalf("task last done hours = %v, want unknown", *task.LastDoneHours)
+	}
+	ins, _ := s.Installations(ctx, set.ID)
+	for _, in := range ins {
+		if in.RemovedAt != nil && in.RemovedHours != nil {
+			t.Fatalf("closed with made-up hours: %+v", in)
+		}
+	}
+}
+
+func TestOldestStockLineIgnoresLaterPurchases(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	pid, _ := s.AddPart(ctx, Part{Name: "Support"})
+	if _, err := s.CreatePurchase(ctx, NewPurchase{At: date(2026, 10, 22), Title: "x", Supplier: "S", Source: "manual",
+		Lines: []NewPurchaseLine{{PartID: &pid, Quantity: 1, UnitCents: 2520}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.OldestStockLine(ctx, pid, date(2024, 1, 1)); ok {
+		t.Fatal("a 2024 installation drew a 2026 spare")
+	}
+	if _, ok, _ := s.OldestStockLine(ctx, pid, date(2026, 10, 22)); !ok {
+		t.Fatal("same-day purchase not offered")
+	}
+}
+
+func TestReplacePurchaseKeepsNotes(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	id, _ := s.CreatePurchase(ctx, invoice2025())
+	p := invoice2025()
+	p.Notes = "Livré en point relais"
+	if err := s.ReplacePurchase(ctx, id, p); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := s.Entry(ctx, id); e.Notes != "Livré en point relais" {
+		t.Fatalf("notes = %q", e.Notes)
+	}
+}
+
+func TestUsualPriceFollowsLatestPurchase(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	pid, _ := s.AddPart(ctx, Part{Name: "Support"})
+	mk := func(at time.Time, num string, unit int64) {
+		if _, err := s.CreatePurchase(ctx, NewPurchase{At: at, Title: num, Supplier: "S", InvoiceNumber: num, Source: "manual",
+			Lines: []NewPurchaseLine{{PartID: &pid, Quantity: 1, UnitCents: unit}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk(date(2026, 10, 22), "NEW", 2520)
+	mk(date(2025, 7, 3), "OLD", 2400) // imported later, but older
+	if p, _ := s.Part(ctx, pid); *p.UsualPriceCents != 2520 {
+		t.Fatalf("usual price = %d, want the latest purchase's", *p.UsualPriceCents)
+	}
+}
+
+func TestLinkManualInstallationToPurchaseLine(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	pid, _ := s.AddPart(ctx, Part{Name: "Set", Reference: "G/SET/9"})
+	instID, err := s.Install(ctx, Installation{PartID: pid, InstalledAt: date(2025, 7, 10), PriceCents: i64(7000)}, true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := invoice2025()
+	p.Lines[0] = NewPurchaseLine{PartID: &pid, Quantity: 1, UnitCents: 7200, LinkInstallationID: &instID}
+	if _, err := s.CreatePurchase(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	ins, _ := s.Installations(ctx, pid)
+	if len(ins) != 1 || ins[0].PurchaseLineID == nil || *ins[0].PriceCents != 7200 {
+		t.Fatalf("installations = %+v", ins)
+	}
+	if n := stockOf(t, s, pid); n != 0 {
+		t.Fatalf("stock = %d", n)
+	}
+	r, _ := s.Costs(ctx, time.Local)
+	if r.Total != 8160 {
+		t.Fatalf("costs = %d, want the invoice only", r.Total)
+	}
+	cands, err := s.ManualInstallations(ctx, pid)
+	if err != nil || len(cands) != 0 {
+		t.Fatalf("still offered for linking: %+v %v", cands, err)
+	}
+	// A second line cannot link the same installation.
+	p2 := NewPurchase{At: date(2025, 8, 1), Title: "z", Supplier: "S", Source: "manual",
+		Lines: []NewPurchaseLine{{PartID: &pid, Quantity: 1, UnitCents: 1, LinkInstallationID: &instID}}}
+	if _, err := s.CreatePurchase(ctx, p2); err == nil {
+		t.Fatal("linked an installation twice")
 	}
 }

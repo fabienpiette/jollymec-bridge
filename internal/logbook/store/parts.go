@@ -201,14 +201,22 @@ func (s *Store) Install(ctx context.Context, in Installation, replaceCurrent boo
 		return 0, err
 	}
 	defer tx.Rollback()
-	id, err := installTx(ctx, tx, in, replaceCurrent, reason)
+	id, err := installTx(ctx, tx, in, true, replaceCurrent, reason)
 	if err != nil {
 		return 0, err
 	}
 	return id, tx.Commit()
 }
 
-func installTx(ctx context.Context, tx *sql.Tx, in Installation, replaceCurrent bool, reason string) (int64, error) {
+// installTx inserts in. hoursKnown false means in.InstalledHours is not a
+// real counter reading (a past date): closed installations then get no
+// removal hours and linked tasks no last-done hours, never a made-up 0.
+func installTx(ctx context.Context, tx *sql.Tx, in Installation, hoursKnown, replaceCurrent bool, reason string) (int64, error) {
+	var hours *float64
+	if hoursKnown {
+		h := in.InstalledHours
+		hours = &h
+	}
 	if in.PurchaseLineID != nil {
 		var left int
 		err := tx.QueryRowContext(ctx,
@@ -226,7 +234,7 @@ func installTx(ctx context.Context, tx *sql.Tx, in Installation, replaceCurrent 
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE installation SET removed_at = ?, removed_hours = ?, removal_reason = ?, removal_entry_id = ?
 			 WHERE part_id = ? AND removed_at IS NULL`,
-			ts(in.InstalledAt), in.InstalledHours, reason, nullInt(in.InstallEntryID), in.PartID); err != nil {
+			ts(in.InstalledAt), nullFloat(hours), reason, nullInt(in.InstallEntryID), in.PartID); err != nil {
 			return 0, err
 		}
 	}
@@ -252,7 +260,7 @@ func installTx(ctx context.Context, tx *sql.Tx, in Installation, replaceCurrent 
 			return 0, err
 		}
 		for _, tid := range taskIDs {
-			if err := recordDone(ctx, tx, tid, *in.InstallEntryID, in.InstalledAt, &in.InstalledHours); err != nil {
+			if err := recordDone(ctx, tx, tid, *in.InstallEntryID, in.InstalledAt, hours); err != nil {
 				return 0, err
 			}
 		}
