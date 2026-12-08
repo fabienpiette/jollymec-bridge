@@ -1212,3 +1212,21 @@ fieldset.purchase-line {
 .part-list .part-stock {
   margin-left: 0.5rem;
 }
+
+.purchase-lines .numeric,
+.part-purchases .numeric {
+  white-space: nowrap;
+  padding-left: 0.75rem;
+}
+
+.purchase-lines tfoot th {
+  color: var(--ink);
+  font-size: inherit;
+  font-weight: 650;
+}
+
+@media (max-width: 40rem) {
+  .purchase-lines .col-unit {
+    display: none;
+  }
+}

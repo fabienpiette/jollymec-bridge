@@ -41,12 +41,12 @@
       {{ if .Number }}<dt>{{ t "purchase.number" }}</dt><dd>{{ .Number }}</dd>{{ end }}
       {{ if .OrderRef }}<dt>{{ t "purchase.order_ref" }}</dt><dd>{{ .OrderRef }}</dd>{{ end }}
     </dl>
-    <table class="data-table">
+    <table class="data-table purchase-lines">
       <thead>
         <tr>
           <th>{{ t "purchase.part" }}</th>
           <th class="numeric">{{ t "purchase.qty" }}</th>
-          <th class="numeric">{{ t "purchase.unit" }}</th>
+          <th class="numeric col-unit">{{ t "purchase.unit" }}</th>
           <th class="numeric">{{ t "purchase.subtotal" }}</th>
           <th class="numeric">{{ t "purchase.used" }}</th>
         </tr>
@@ -56,20 +56,22 @@
         <tr>
           <td><a href="{{ url $.BasePath "parts" }}/{{ .PartID }}">{{ .PartName }}</a>{{ if .Ref }} <span class="part-reference">{{ .Ref }}</span>{{ end }}</td>
           <td class="numeric">{{ .Qty }}</td>
-          <td class="numeric">{{ .Unit }}</td>
+          <td class="numeric col-unit">{{ .Unit }}</td>
           <td class="numeric">{{ .Subtotal }}</td>
           <td class="numeric">{{ .Used }}</td>
         </tr>
         {{ end }}
         <tr class="cost-shipping">
-          <td colspan="3">{{ t "costs.shipping" }}</td>
+          <td colspan="2">{{ t "costs.shipping" }}</td>
+          <td class="col-unit"></td>
           <td class="numeric">{{ .Shipping }}</td>
           <td></td>
         </tr>
       </tbody>
       <tfoot>
         <tr>
-          <th colspan="3">{{ t "purchase.total" }}</th>
+          <th colspan="2">{{ t "purchase.total" }}</th>
+          <th class="col-unit"></th>
           <th class="numeric">{{ .Total }}</th>
           <th></th>
         </tr>
