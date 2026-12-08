@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fabienpiette/jollymec-bridge/internal/logbook/store"
 	"github.com/fabienpiette/jollymec-bridge/internal/stove"
@@ -303,3 +304,313 @@ func TestImportFormIsUnderParts(t *testing.T) {
 }
 
 func itoa(v int64) string { return strconv.FormatInt(v, 10) }
+
+func manualValues() url.Values {
+	return url.Values{"source": {"manual"}, "supplier": {"Quincaillerie"}, "date": {"2026-11-02"},
+		"part_0": {"new"}, "name_0": {"Joint de porte"}, "ref_0": {"JP-1"}, "qty_0": {"2"}, "unit_0": {"10,00"},
+		"shipping": {"5,00"}, "total": {""}}
+}
+
+func TestNewPurchaseForm(t *testing.T) {
+	d := testDeps(t)
+	w := httptest.NewRecorder()
+	New(d).ServeHTTP(w, httptest.NewRequest("GET", "/purchases/new", nil))
+	body := w.Body.String()
+	if w.Code != 200 || !strings.Contains(body, `name="qty_0"`) || !strings.Contains(body, `id="add-line"`) {
+		t.Fatalf("status %d: %s", w.Code, body)
+	}
+	if v, _ := inputValue(body, "date"); v != time.Now().In(d.Loc).Format("2006-01-02") {
+		t.Errorf("date = %q", v)
+	}
+}
+
+func TestManualPurchaseComputesTotalWhenEmpty(t *testing.T) {
+	d := testDeps(t)
+	d.Lang = stove.French
+	w := postForm(New(d), "/purchases", manualValues())
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	es := purchaseEntries(t, d.Store)
+	if len(es) != 1 || *es[0].CostCents != 2500 || es[0].Title != "Quincaillerie" {
+		t.Fatalf("entries = %+v", es)
+	}
+	p, _, _ := d.Store.PurchaseForEntry(context.Background(), es[0].ID)
+	if p.Source != "manual" || p.ShippingCents != 500 || len(p.Lines) != 1 || p.Lines[0].Quantity != 2 {
+		t.Fatalf("purchase = %+v", p)
+	}
+}
+
+func TestManualPurchaseKeepsTypedTotal(t *testing.T) {
+	d := testDeps(t)
+	d.Lang = stove.French
+	v := manualValues()
+	v.Set("total", "24,00")
+	if w := postForm(New(d), "/purchases", v); w.Code != http.StatusSeeOther {
+		t.Fatalf("status %d", w.Code)
+	}
+	if c := *purchaseEntries(t, d.Store)[0].CostCents; c != 2400 {
+		t.Fatalf("cost = %d", c)
+	}
+}
+
+func TestManualPurchaseInvalidLineShowsError(t *testing.T) {
+	d := testDeps(t)
+	d.Lang = stove.French
+	v := manualValues()
+	v.Set("qty_0", "0")
+	w := postForm(New(d), "/purchases", v)
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "Ligne 1") {
+		t.Fatalf("status %d", w.Code)
+	}
+	if v, _ := inputValue(w.Body.String(), "name_0"); v != "Joint de porte" {
+		t.Errorf("typed values lost: %q", v)
+	}
+	if len(purchaseEntries(t, d.Store)) != 0 {
+		t.Fatal("saved despite error")
+	}
+}
+
+func TestManualPurchaseFromHoldAttachesPDF(t *testing.T) {
+	d := testDeps(t) // real extractor: fallback to manual with a hold token
+	h := New(d)
+	hold, _ := inputValue(uploadInvoice(t, h).Body.String(), "hold")
+	v := manualValues()
+	v.Set("hold", hold)
+	v.Set("hold_name", "receipt.pdf")
+	if w := postForm(h, "/purchases", v); w.Code != http.StatusSeeOther {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	es := purchaseEntries(t, d.Store)
+	atts, _ := d.Store.Attachments(context.Background(), "entry", es[0].ID)
+	if len(atts) != 1 || atts[0].Filename != "receipt.pdf" {
+		t.Fatalf("attachments = %+v", atts)
+	}
+}
+
+func TestManualPurchaseWithUploadedFile(t *testing.T) {
+	d := testDeps(t)
+	fields := map[string]string{}
+	for k, v := range manualValues() {
+		fields[k] = v[0]
+	}
+	req := newMultipartRequest("POST", "/purchases", fields, map[string][]byte{"file": readFixture(t, "minimal.pdf")})
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	New(d).ServeHTTP(w, req)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	atts, _ := d.Store.Attachments(context.Background(), "entry", purchaseEntries(t, d.Store)[0].ID)
+	if len(atts) != 1 {
+		t.Fatalf("attachments = %+v", atts)
+	}
+}
+
+func TestLineRowPartialRendersIndexedFields(t *testing.T) {
+	d := testDeps(t)
+	req := httptest.NewRequest("GET", "/purchases/line-row?i=3", nil)
+	req.Header.Set("HX-Request", "true")
+	w := httptest.NewRecorder()
+	New(d).ServeHTTP(w, req)
+	body := w.Body.String()
+	if w.Code != 200 || !strings.Contains(body, `name="qty_3"`) || strings.Contains(body, "<html") {
+		t.Fatalf("status %d: %s", w.Code, body)
+	}
+	if !strings.Contains(body, `hx-swap-oob="true"`) || !strings.Contains(body, "i=4") {
+		t.Errorf("add-line button not advanced: %s", body)
+	}
+}
+
+func TestLineRowRejectsBadIndex(t *testing.T) {
+	d := testDeps(t)
+	for _, q := range []string{"-1", "x", "200"} {
+		w := httptest.NewRecorder()
+		New(d).ServeHTTP(w, httptest.NewRequest("GET", "/purchases/line-row?i="+q, nil))
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("i=%s: status %d", q, w.Code)
+		}
+	}
+}
+
+// importAchat imports FAC/2025/08560 through the UI and returns its entry id.
+func importAchat(t *testing.T, d Deps, h http.Handler) int64 {
+	t.Helper()
+	if w := postForm(h, "/purchases", reviewValues(t, uploadInvoice(t, h).Body.String())); w.Code != http.StatusSeeOther {
+		t.Fatalf("import: %d", w.Code)
+	}
+	return purchaseEntries(t, d.Store)[0].ID
+}
+
+func partID(t *testing.T, s *store.Store, ref string) int64 {
+	t.Helper()
+	ps, _ := s.Parts(context.Background(), true)
+	for _, p := range ps {
+		if p.Reference == ref {
+			return p.ID
+		}
+	}
+	t.Fatalf("no part %s", ref)
+	return 0
+}
+
+func installFromStock(t *testing.T, s *store.Store, part int64) {
+	t.Helper()
+	l, ok, _ := s.OldestStockLine(context.Background(), part)
+	if !ok {
+		t.Fatal("no stock")
+	}
+	if _, err := s.Install(context.Background(), store.Installation{PartID: part, InstalledAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		PurchaseLineID: &l.ID, PriceCents: &l.UnitCents}, true, "replaced"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func getBody(t *testing.T, h http.Handler, path string) (int, string) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+	return w.Code, w.Body.String()
+}
+
+func TestAchatPageShowsLines(t *testing.T) {
+	d := importDeps(t)
+	h := New(d)
+	id := importAchat(t, d, h)
+	code, body := getBody(t, h, "/entries/"+itoa(id))
+	set := partID(t, d.Store, "G/SET/9")
+	for _, want := range []string{`href="/parts/` + itoa(set) + `"`, "Set complet vermiculite", "72,00 €", "8,70 €", "81,60 €", "FAC/2025/08560",
+		`href="/entries/` + itoa(id) + `/purchase/edit"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("Achat page lacks %q", want)
+		}
+	}
+	if code != 200 {
+		t.Fatalf("status %d", code)
+	}
+}
+
+func TestAchatPageShowsLock(t *testing.T) {
+	d := importDeps(t)
+	h := New(d)
+	id := importAchat(t, d, h)
+	installFromStock(t, d.Store, partID(t, d.Store, "G/SET/9"))
+	_, body := getBody(t, h, "/entries/"+itoa(id))
+	if strings.Contains(body, "/purchase/edit") {
+		t.Error("purchase edit offered while locked")
+	}
+	if !strings.Contains(body, "purchase-locked") || !strings.Contains(body, "Set complet vermiculite") {
+		t.Errorf("lock not explained: %s", body)
+	}
+	if strings.Contains(body, `action="/entries/`+itoa(id)+`/delete"`) {
+		t.Error("delete offered while locked")
+	}
+}
+
+func TestDeleteLockedAchatIs409(t *testing.T) {
+	d := importDeps(t)
+	h := New(d)
+	id := importAchat(t, d, h)
+	installFromStock(t, d.Store, partID(t, d.Store, "G/SET/9"))
+	if w := postForm(h, "/entries/"+itoa(id)+"/delete", url.Values{}); w.Code != http.StatusConflict {
+		t.Fatalf("status %d", w.Code)
+	}
+	if len(purchaseEntries(t, d.Store)) != 1 {
+		t.Fatal("deleted")
+	}
+}
+
+func TestEditPurchaseFormPrefilled(t *testing.T) {
+	d := importDeps(t)
+	h := New(d)
+	id := importAchat(t, d, h)
+	code, body := getBody(t, h, "/entries/"+itoa(id)+"/purchase/edit")
+	if code != 200 {
+		t.Fatalf("status %d", code)
+	}
+	for name, want := range map[string]string{"unit_0": "72,00", "qty_0": "1", "part_0": itoa(partID(t, d.Store, "G/SET/9")),
+		"number": "FAC/2025/08560", "total": "81,60", "shipping": "8,70", "date": "2025-07-03"} {
+		if v, _ := inputValue(body, name); v != want {
+			t.Errorf("%s = %q, want %q", name, v, want)
+		}
+	}
+	if !strings.Contains(body, `action="/entries/`+itoa(id)+`/purchase"`) {
+		t.Error("wrong form action")
+	}
+}
+
+func TestUpdatePurchaseRewritesLines(t *testing.T) {
+	d := importDeps(t)
+	h := New(d)
+	id := importAchat(t, d, h)
+	_, body := getBody(t, h, "/entries/"+itoa(id)+"/purchase/edit")
+	v := url.Values{}
+	for _, name := range []string{"source", "supplier", "number", "order_ref", "date", "shipping", "total",
+		"part_0", "ref_0", "name_0", "manufacturer_0", "qty_0", "unit_0", "unit_ht_0", "rate_0",
+		"part_1", "ref_1", "name_1", "manufacturer_1", "qty_1", "unit_1", "unit_ht_1", "rate_1"} {
+		val, _ := inputValue(body, name)
+		v.Set(name, val)
+	}
+	v.Set("qty_0", "2")
+	v.Set("total", "")
+	if w := postForm(h, "/entries/"+itoa(id)+"/purchase", v); w.Code != http.StatusSeeOther {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	if n, _ := d.Store.Stock(context.Background(), partID(t, d.Store, "G/SET/9")); n != 2 {
+		t.Fatalf("stock = %d", n)
+	}
+	e, _ := d.Store.Entry(context.Background(), id)
+	if *e.CostCents != 2*7200+90+870 {
+		t.Fatalf("cost = %d", *e.CostCents)
+	}
+	if ps, _ := d.Store.Parts(context.Background(), true); len(ps) != 2 {
+		t.Fatalf("edit created parts: %d", len(ps))
+	}
+}
+
+func TestUpdateLockedPurchaseIs409(t *testing.T) {
+	d := importDeps(t)
+	h := New(d)
+	id := importAchat(t, d, h)
+	installFromStock(t, d.Store, partID(t, d.Store, "VITI/149"))
+	if code, _ := getBody(t, h, "/entries/"+itoa(id)+"/purchase/edit"); code != http.StatusConflict {
+		t.Errorf("edit form status %d", code)
+	}
+	if w := postForm(h, "/entries/"+itoa(id)+"/purchase", manualValues()); w.Code != http.StatusConflict {
+		t.Fatalf("status %d", w.Code)
+	}
+}
+
+func TestEditAchatGeneralFormKeepsTypeAndCost(t *testing.T) {
+	d := importDeps(t)
+	h := New(d)
+	id := importAchat(t, d, h)
+	_, body := getBody(t, h, "/entries/"+itoa(id)+"/edit")
+	if strings.Contains(body, `name="cost"`) || strings.Contains(body, `name="part_id"`) {
+		t.Error("general edit offers cost or part install on an Achat")
+	}
+	if v, ok := inputValue(body, "type"); !ok || v != "purchase" {
+		t.Errorf("type = %q", v)
+	}
+	req := newMultipartRequest("POST", "/entries/"+itoa(id), map[string]string{"at": "2025-07-03T00:00", "type": "purchase",
+		"title": "Vermiculite et vis", "notes": "Livré en point relais", "cost": "1"}, nil)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code >= 400 {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	e, _ := d.Store.Entry(context.Background(), id)
+	if e.Type != store.TypePurchase || *e.CostCents != 8160 || e.Notes != "Livré en point relais" {
+		t.Fatalf("entry = %+v", e)
+	}
+}
+
+func TestJournalFilterOffersPurchase(t *testing.T) {
+	d := testDeps(t)
+	d.Lang = stove.French
+	_, body := getBody(t, New(d), "/")
+	if !strings.Contains(body, `<option value="purchase"`) || !strings.Contains(body, "Achat") {
+		t.Fatal("journal filter lacks Achat")
+	}
+}

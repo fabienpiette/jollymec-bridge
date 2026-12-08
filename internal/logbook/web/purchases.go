@@ -46,6 +46,7 @@ type purchaseFormData struct {
 	Errors                           map[string]string
 	DuplicateID                      int64
 	CanUpload                        bool
+	IsEdit                           bool
 }
 
 // addLineData drives the "add a line" button; OOB re-renders it with the
@@ -210,10 +211,12 @@ func renderPurchaseForm(ctx context.Context, w http.ResponseWriter, d Deps, t *t
 	}
 	if form.Review {
 		form.PageTitle = i18n.T(d.Lang, "purchase.review")
+	} else if form.IsEdit {
+		form.PageTitle = i18n.T(d.Lang, "purchase.edit")
 	} else {
 		form.PageTitle = i18n.T(d.Lang, "purchase.new")
 	}
-	form.CanUpload = form.Hold == ""
+	form.CanUpload = form.Hold == "" && !form.IsEdit
 	if err := t.renderPageStatus(w, status, "purchase_form.html", form); err != nil {
 		renderFailure(w, err)
 	}
@@ -468,4 +471,206 @@ func attachHeld(ctx context.Context, d Deps, hold holding, token, name, number s
 // urlJoin joins the base path and a relative path.
 func urlJoin(base, rel string) string {
 	return strings.TrimRight(base, "/") + "/" + strings.TrimLeft(rel, "/")
+}
+
+// handleNewPurchase shows an empty manual purchase form (GET /purchases/new).
+func handleNewPurchase(w http.ResponseWriter, r *http.Request, d Deps, t *templater) {
+	form := purchaseFormData{templateData: newTemplateData(r, d), Action: urlJoin(d.BasePath, "purchases"),
+		Source: "manual", Date: time.Now().In(d.Loc).Format("2006-01-02"), Errors: map[string]string{},
+		Lines: []purchaseLineForm{{Index: 0, Part: "new", Qty: "1"}}}
+	renderPurchaseForm(r.Context(), w, d, t, http.StatusOK, form)
+}
+
+// handleLineRow returns one more empty line and the advanced "add a line"
+// button (GET /purchases/line-row?i=N, htmx).
+func handleLineRow(w http.ResponseWriter, r *http.Request, d Deps, t *templater) {
+	i, err := strconv.Atoi(r.URL.Query().Get("i"))
+	if err != nil || i < 0 || i >= 199 {
+		http.Error(w, "invalid line index", http.StatusBadRequest)
+		return
+	}
+	line := purchaseLineForm{Index: i, Part: "new", Qty: "1"}
+	opts, err := partOptions(r.Context(), d, nil)
+	if err != nil {
+		http.Error(w, "failed to list parts", http.StatusInternalServerError)
+		return
+	}
+	line.Parts = opts
+	var buf bytes.Buffer
+	if err := t.render(&buf, "purchase_line_row", line); err != nil {
+		renderFailure(w, err)
+		return
+	}
+	next := addLineData{URL: t.url(d.BasePath, "purchases/line-row"), Next: i + 1, OOB: true}
+	if err := t.render(&buf, "purchase_add_line", next); err != nil {
+		renderFailure(w, err)
+		return
+	}
+	writeHTML(w, http.StatusOK, &buf)
+}
+
+// loadPurchase returns the entry's purchase, writing 404 when there is none.
+func loadPurchase(w http.ResponseWriter, r *http.Request, d Deps) (store.Entry, store.Purchase, bool) {
+	id, err := parseID("id", r)
+	if err != nil {
+		http.Error(w, "invalid entry id", http.StatusBadRequest)
+		return store.Entry{}, store.Purchase{}, false
+	}
+	e, err := d.Store.Entry(r.Context(), id)
+	if err != nil {
+		http.Error(w, "entry not found", http.StatusNotFound)
+		return e, store.Purchase{}, false
+	}
+	p, ok, err := d.Store.PurchaseForEntry(r.Context(), id)
+	if err != nil || !ok {
+		http.Error(w, "purchase not found", http.StatusNotFound)
+		return e, p, false
+	}
+	return e, p, true
+}
+
+func purchaseLocked(ctx context.Context, w http.ResponseWriter, d Deps, entryID int64) bool {
+	used, err := d.Store.InstallationsFromPurchase(ctx, entryID)
+	if err != nil {
+		http.Error(w, "failed to check purchase", http.StatusInternalServerError)
+		return true
+	}
+	if len(used) > 0 {
+		http.Error(w, i18n.T(d.Lang, "purchase.locked"), http.StatusConflict)
+		return true
+	}
+	return false
+}
+
+// handleEditPurchase shows a purchase's form (GET /entries/{id}/purchase/edit).
+func handleEditPurchase(w http.ResponseWriter, r *http.Request, d Deps, t *templater) {
+	ctx := r.Context()
+	e, p, ok := loadPurchase(w, r, d)
+	if !ok || purchaseLocked(ctx, w, d, e.ID) {
+		return
+	}
+	form := purchaseFormData{templateData: newTemplateData(r, d), Action: urlJoin(d.BasePath, "entries/"+strconv.FormatInt(e.ID, 10)+"/purchase"),
+		Source: p.Source, Supplier: p.Supplier, Number: p.InvoiceNumber, OrderRef: p.OrderRef,
+		Date: e.At.In(d.Loc).Format("2006-01-02"), Shipping: formatDecimal(p.ShippingCents, d.Lang),
+		Total: formatDecimal(p.TotalCents, d.Lang), Notes: e.Notes, Errors: map[string]string{}, IsEdit: true}
+	for i, l := range p.Lines {
+		part, err := d.Store.Part(ctx, l.PartID)
+		if err != nil {
+			http.Error(w, "failed to load part", http.StatusInternalServerError)
+			return
+		}
+		lf := purchaseLineForm{Index: i, Part: strconv.FormatInt(l.PartID, 10), Ref: part.Reference, Name: part.Name,
+			Manufacturer: part.Manufacturer, Qty: strconv.Itoa(l.Quantity), Unit: formatDecimal(l.UnitCents, d.Lang)}
+		if l.UnitHTCents != nil {
+			lf.UnitHT = strconv.FormatInt(*l.UnitHTCents, 10)
+		}
+		if l.TaxRateBP != nil {
+			lf.Rate = strconv.Itoa(*l.TaxRateBP)
+		}
+		form.Lines = append(form.Lines, lf)
+	}
+	renderPurchaseForm(ctx, w, d, t, http.StatusOK, form)
+}
+
+// handleUpdatePurchase saves an edited purchase (POST /entries/{id}/purchase).
+func handleUpdatePurchase(w http.ResponseWriter, r *http.Request, d Deps, t *templater) {
+	ctx := r.Context()
+	e, cur, ok := loadPurchase(w, r, d)
+	if !ok {
+		return
+	}
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		if err := r.ParseMultipartForm(32 << 20); err != nil {
+			http.Error(w, "invalid form data", http.StatusBadRequest)
+			return
+		}
+		defer r.MultipartForm.RemoveAll()
+	} else if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form data", http.StatusBadRequest)
+		return
+	}
+	r.Form.Del("hold") // attachments are managed on the entry page
+	p, form, valid := parsePurchaseForm(r, d)
+	p.Source, form.Source, form.Review = cur.Source, cur.Source, false
+	form.templateData = newTemplateData(r, d)
+	form.Action = urlJoin(d.BasePath, "entries/"+strconv.FormatInt(e.ID, 10)+"/purchase")
+	form.IsEdit = true
+	if !valid {
+		renderPurchaseForm(ctx, w, d, t, http.StatusUnprocessableEntity, form)
+		return
+	}
+	// The general edit form owns the title; keep a custom one.
+	if e.Title != strings.TrimSpace(cur.Supplier+" "+cur.InvoiceNumber) {
+		p.Title = e.Title
+	}
+	err := d.Store.ReplacePurchase(ctx, e.ID, p)
+	switch {
+	case errors.Is(err, store.ErrPurchaseLocked):
+		http.Error(w, i18n.T(d.Lang, "purchase.locked"), http.StatusConflict)
+		return
+	case errors.Is(err, store.ErrDuplicateInvoice):
+		form.DuplicateID, _, _ = d.Store.PurchaseByNumber(ctx, p.Supplier, p.InvoiceNumber)
+		renderPurchaseForm(ctx, w, d, t, http.StatusConflict, form)
+		return
+	case err != nil:
+		form.Errors["lines"] = err.Error()
+		renderPurchaseForm(ctx, w, d, t, http.StatusUnprocessableEntity, form)
+		return
+	}
+	http.Redirect(w, r, urlJoin(d.BasePath, "entries/"+strconv.FormatInt(e.ID, 10)), http.StatusSeeOther)
+}
+
+// purchaseView is the Achat block of an entry page.
+type purchaseView struct {
+	Supplier, Number, OrderRef string
+	Shipping, Total            string
+	Lines                      []purchaseLineView
+	Locked                     bool
+	Installed                  []installedFromView
+}
+
+type purchaseLineView struct {
+	PartID         int64
+	PartName, Ref  string
+	Qty, Used      int
+	Unit, Subtotal string
+}
+
+type installedFromView struct {
+	PartID   int64
+	PartName string
+	At       time.Time
+}
+
+func buildPurchaseView(ctx context.Context, d Deps, entryID int64) (*purchaseView, error) {
+	p, ok, err := d.Store.PurchaseForEntry(ctx, entryID)
+	if err != nil || !ok {
+		return nil, err
+	}
+	v := &purchaseView{Supplier: p.Supplier, Number: p.InvoiceNumber, OrderRef: p.OrderRef,
+		Shipping: formatCost(&p.ShippingCents, d.Lang, d.Currency), Total: formatCost(&p.TotalCents, d.Lang, d.Currency)}
+	names := map[int64]string{}
+	name := func(id int64) (string, string) {
+		part, err := d.Store.Part(ctx, id)
+		if err != nil {
+			return "#" + strconv.FormatInt(id, 10), ""
+		}
+		names[id] = part.Name
+		return part.Name, part.Reference
+	}
+	for _, l := range p.Lines {
+		n, ref := name(l.PartID)
+		sub := int64(l.Quantity) * l.UnitCents
+		v.Lines = append(v.Lines, purchaseLineView{PartID: l.PartID, PartName: n, Ref: ref, Qty: l.Quantity, Used: l.Used,
+			Unit: formatCost(&l.UnitCents, d.Lang, d.Currency), Subtotal: formatCost(&sub, d.Lang, d.Currency)})
+	}
+	used, err := d.Store.InstallationsFromPurchase(ctx, entryID)
+	if err != nil {
+		return nil, err
+	}
+	for _, in := range used {
+		v.Installed = append(v.Installed, installedFromView{PartID: in.PartID, PartName: names[in.PartID], At: in.InstalledAt})
+	}
+	v.Locked = len(used) > 0
+	return v, nil
 }

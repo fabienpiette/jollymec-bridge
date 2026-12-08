@@ -12,6 +12,9 @@
     <input type="datetime-local" name="at" id="at" value="{{ .Entry.At }}" required>
   </div>
   
+  {{ if eq .Entry.Type "purchase" }}
+  <input type="hidden" name="type" value="purchase">
+  {{ else }}
   <div class="form-group">
     <label for="type">{{ t "entry.type" }}</label>
     <select name="type" id="type" required>
@@ -25,6 +28,7 @@
       <option value="note" {{ if eq .Entry.Type "note" }}selected{{ end }}>{{ t "type.note" }}</option>
     </select>
   </div>
+  {{ end }}
   
   <div class="form-group">
     <label for="title">{{ t "entry.title" }}</label>
@@ -37,6 +41,7 @@
     <textarea name="notes" id="notes">{{ .Entry.Notes }}</textarea>
   </div>
   
+  {{ if ne .Entry.Type "purchase" }}
   <div class="form-group">
     <label for="cost">{{ t "entry.cost" }}</label>
     <input type="text" name="cost" id="cost" value="{{ .Entry.Cost }}" placeholder="0.00">
@@ -78,7 +83,8 @@
     </div>
     {{ end }}
   </div>
-  
+  {{ end }}
+
   {{/* File uploads for a new entry; editing manages them below the form. */}}
   {{ if not .IsEdit }}
   <div class="form-group">

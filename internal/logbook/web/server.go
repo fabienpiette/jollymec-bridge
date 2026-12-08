@@ -201,6 +201,10 @@ func New(d Deps) http.Handler {
 	mux.Handle("GET /purchases/import", withDeps(d, t, handleImportForm))
 	mux.Handle("POST /purchases/import", withDeps(d, t, handleImportUpload))
 	mux.Handle("POST /purchases", withDeps(d, t, handleCreatePurchase))
+	mux.Handle("GET /purchases/new", withDeps(d, t, handleNewPurchase))
+	mux.Handle("GET /purchases/line-row", withDeps(d, t, handleLineRow))
+	mux.Handle("GET /entries/{id}/purchase/edit", withDeps(d, t, handleEditPurchase))
+	mux.Handle("POST /entries/{id}/purchase", withDeps(d, t, handleUpdatePurchase))
 
 	mux.Handle("GET /tasks", withDeps(d, t, handleTasks))
 	mux.Handle("GET /tasks/new", withDeps(d, t, handleNewTask))

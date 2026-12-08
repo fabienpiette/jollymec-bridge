@@ -12,7 +12,12 @@
       </div>
     </div>
     <div class="actions">
+      {{ if .Purchase }}
+      {{ if not .Purchase.Locked }}<a href="{{ url $.BasePath "entries" }}/{{ .ID }}/purchase/edit" class="btn btn-secondary">{{ t "purchase.edit" }}</a>{{ end }}
+      <a href="{{ url $.BasePath "entries" }}/{{ .ID }}/edit" class="btn btn-secondary">{{ t "purchase.edit_text" }}</a>
+      {{ else }}
       <a href="{{ url $.BasePath "entries" }}/{{ .ID }}/edit" class="btn btn-secondary">{{ t "entry.edit" }}</a>
+      {{ end }}
     </div>
   </div>
 
@@ -29,15 +34,70 @@
   </dl>
   {{ if eq (printf "%s" .Source) "auto" }}<p class="muted">{{ t "entry.auto" }}</p>{{ end }}
 
+  {{ with .Purchase }}
+  <section class="purchase-detail">
+    <dl class="entry-facts">
+      {{ if .Supplier }}<dt>{{ t "purchase.supplier" }}</dt><dd>{{ .Supplier }}</dd>{{ end }}
+      {{ if .Number }}<dt>{{ t "purchase.number" }}</dt><dd>{{ .Number }}</dd>{{ end }}
+      {{ if .OrderRef }}<dt>{{ t "purchase.order_ref" }}</dt><dd>{{ .OrderRef }}</dd>{{ end }}
+    </dl>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>{{ t "purchase.part" }}</th>
+          <th class="numeric">{{ t "purchase.qty" }}</th>
+          <th class="numeric">{{ t "purchase.unit" }}</th>
+          <th class="numeric">{{ t "purchase.subtotal" }}</th>
+          <th class="numeric">{{ t "purchase.used" }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{ range .Lines }}
+        <tr>
+          <td><a href="{{ url $.BasePath "parts" }}/{{ .PartID }}">{{ .PartName }}</a>{{ if .Ref }} <span class="part-reference">{{ .Ref }}</span>{{ end }}</td>
+          <td class="numeric">{{ .Qty }}</td>
+          <td class="numeric">{{ .Unit }}</td>
+          <td class="numeric">{{ .Subtotal }}</td>
+          <td class="numeric">{{ .Used }}</td>
+        </tr>
+        {{ end }}
+        <tr class="cost-shipping">
+          <td colspan="3">{{ t "costs.shipping" }}</td>
+          <td class="numeric">{{ .Shipping }}</td>
+          <td></td>
+        </tr>
+      </tbody>
+      <tfoot>
+        <tr>
+          <th colspan="3">{{ t "purchase.total" }}</th>
+          <th class="numeric">{{ .Total }}</th>
+          <th></th>
+        </tr>
+      </tfoot>
+    </table>
+    {{ if .Locked }}
+    <div class="notice notice-info purchase-locked">
+      <p>{{ t "purchase.locked" }}</p>
+      <p>{{ t "purchase.locked_list" }}</p>
+      <ul>
+        {{ range .Installed }}<li><a href="{{ url $.BasePath "parts" }}/{{ .PartID }}">{{ .PartName }}</a>, {{ date .At }}</li>{{ end }}
+      </ul>
+    </div>
+    {{ end }}
+  </section>
+  {{ end }}
+
   {{ template "attachments" .AttachmentList }}
 
   <div class="form-actions">
     <form method="POST" action="{{ url $.BasePath "entries" }}/{{ .ID }}/hide" class="form-inline">
       <button type="submit" class="btn btn-secondary">{{ if .Hidden }}{{ t "entry.show" }}{{ else }}{{ t "entry.hide" }}{{ end }}</button>
     </form>
+    {{ if not (and .Purchase .Purchase.Locked) }}
     <form method="POST" action="{{ url $.BasePath "entries" }}/{{ .ID }}/delete" class="form-inline">
       <button type="submit" class="btn btn-danger">{{ t "delete" }}</button>
     </form>
+    {{ end }}
   </div>
 </article>
 {{ end }}

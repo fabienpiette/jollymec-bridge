@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fabienpiette/jollymec-bridge/internal/logbook/i18n"
 	"github.com/fabienpiette/jollymec-bridge/internal/logbook/store"
 )
 
@@ -201,12 +202,21 @@ func handleViewEntry(w http.ResponseWriter, r *http.Request, d Deps, t *template
 
 	// Embed both templateData and entryDisplay so their fields are accessible
 	// directly from the template (e.g. .At, .Title, .BasePath).
+	var pv *purchaseView
+	if entry.Type == store.TypePurchase {
+		if pv, err = buildPurchaseView(ctx, d, id); err != nil {
+			http.Error(w, "failed to get purchase", http.StatusInternalServerError)
+			return
+		}
+	}
 	data := struct {
 		templateData
 		entryDisplay
+		Purchase *purchaseView
 	}{
 		templateData: newTemplateData(r, d),
 		entryDisplay: ed,
+		Purchase:     pv,
 	}
 	data.PageTitle = ed.Title
 
@@ -481,6 +491,10 @@ func handleUpdateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 
 	// Parse completed tasks
 	completedTaskIDs := taskIDsFromForm(formValues)
+	if entry.Type == store.TypePurchase {
+		// An Achat's general form edits text only: no install, no tasks.
+		install, completedTaskIDs = nil, nil
+	}
 
 	// Update the entry
 	entry.At = at
@@ -743,6 +757,10 @@ func handleDeleteEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 	}
 
 	if err := d.Store.DeleteEntry(ctx, id); err != nil {
+		if errors.Is(err, store.ErrPurchaseLocked) {
+			http.Error(w, i18n.T(d.Lang, "purchase.locked"), http.StatusConflict)
+			return
+		}
 		http.Error(w, "failed to delete entry: "+err.Error(), http.StatusInternalServerError)
 		return
 	}

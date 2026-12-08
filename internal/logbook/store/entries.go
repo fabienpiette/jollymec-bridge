@@ -149,7 +149,11 @@ type execer interface {
 }
 
 // AddEntry inserts an entry and returns its id. Source defaults to "manual".
+// Purchase entries are created only by CreatePurchase.
 func (s *Store) AddEntry(ctx context.Context, e Entry) (int64, error) {
+	if e.Type == TypePurchase {
+		return 0, errors.New("purchase entries are created with their purchase")
+	}
 	return addEntry(ctx, s.db, e)
 }
 
@@ -186,7 +190,8 @@ func boolInt(b bool) int {
 }
 
 // UpdateEntry saves changes. For automatic entries only Notes, CostCents and
-// Hidden change.
+// Hidden change; a purchase entry keeps its type and total (the purchase owns
+// them), and no entry can become a purchase.
 func (s *Store) UpdateEntry(ctx context.Context, e Entry) error {
 	cur, err := s.Entry(ctx, e.ID)
 	if err != nil {
@@ -198,6 +203,13 @@ func (s *Store) UpdateEntry(ctx context.Context, e Entry) error {
 			`UPDATE entry SET notes = ?, cost_cents = ?, hidden = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
 			e.Notes, nullInt(e.CostCents), boolInt(e.Hidden), now, e.ID)
 		return err
+	}
+	switch {
+	case cur.Type == TypePurchase:
+		// The purchase owns the type and the total paid.
+		e.Type, e.CostCents = TypePurchase, cur.CostCents
+	case e.Type == TypePurchase:
+		return errors.New("an entry cannot become a purchase")
 	}
 	if !e.Type.Valid() {
 		return fmt.Errorf("invalid entry type %q", e.Type)

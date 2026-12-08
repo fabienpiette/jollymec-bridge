@@ -419,3 +419,30 @@ func TestMigrationFromV1KeepsInstallations(t *testing.T) {
 		t.Fatalf("installation = %+v %v", cur, err)
 	}
 }
+
+func TestUpdatePurchaseEntryKeepsTypeAndCost(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	id, _ := s.CreatePurchase(ctx, invoice2025())
+	e, _ := s.Entry(ctx, id)
+	e.Type, e.Title, e.CostCents = TypeNote, "Vermiculite", i64(1)
+	if err := s.UpdateEntry(ctx, e); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Entry(ctx, id)
+	if got.Type != TypePurchase || *got.CostCents != 8160 || got.Title != "Vermiculite" {
+		t.Fatalf("entry = %+v", got)
+	}
+}
+
+func TestEntryCannotBecomePurchase(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	if _, err := s.AddEntry(ctx, Entry{At: date(2026, 1, 1), Type: TypePurchase, Title: "x"}); err == nil {
+		t.Fatal("AddEntry created a purchase entry without a purchase")
+	}
+	id, _ := s.AddEntry(ctx, Entry{At: date(2026, 1, 1), Type: TypeNote, Title: "x"})
+	e, _ := s.Entry(ctx, id)
+	e.Type = TypePurchase
+	if err := s.UpdateEntry(ctx, e); err == nil {
+		t.Fatal("UpdateEntry turned a note into a purchase")
+	}
+}
