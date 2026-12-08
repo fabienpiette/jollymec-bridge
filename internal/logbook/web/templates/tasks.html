@@ -1,53 +1,62 @@
 {{ define "content" }}
 <div class="page-header">
   <h2>{{ t "nav.tasks" }}</h2>
-  <a href="{{ url .BasePath "tasks/new" }}" class="btn btn-primary">+ {{ t "tasks.new" }}</a>
+  <a href="{{ url .BasePath "tasks/new" }}" class="btn btn-secondary">+ {{ t "tasks.new" }}</a>
 </div>
 
 {{ if .Groups }}
 {{ range .Groups }}
 <section class="task-group task-group-{{ .State }}">
-  <h3>{{ .Label }}</h3>
-  {{ range .Tasks }}
-  <div class="task-card" id="task-{{ .ID }}">
-    <div class="task-head">
-      <a class="task-name" href="{{ url $.BasePath "tasks" }}/{{ .ID }}">{{ .Name }}</a>
-    </div>
-    <progress value="{{ .Progress }}" max="100">{{ .ProgressLabel }}</progress>
-    <div class="task-meta">
-      <span>{{ .EveryText }}</span>
-      <span>{{ .LastDoneText }}</span>
-      {{ if .DueText }}<span class="task-due">{{ .DueText }}</span>{{ end }}
-    </div>
-    <form method="post" action="{{ url $.BasePath "tasks" }}/{{ .ID }}/done"
-          hx-post="{{ url $.BasePath "tasks" }}/{{ .ID }}/done" class="task-done-form">
-      <input type="text" name="note" placeholder="{{ t "entry.notes" }}">
-      <input type="text" name="cost" placeholder="{{ t "entry.cost" }}" inputmode="decimal">
-      <button type="submit" class="btn btn-primary" hx-disabled-elt="this">{{ t "tasks.mark_done" }}</button>
-    </form>
-  </div>
-  {{ end }}
+  <h3 class="group-title"><span class="state-dot" aria-hidden="true"></span>{{ .Label }}</h3>
+  <ul class="rows">
+    {{ range .Tasks }}
+    <li class="task-card task-state-{{ .State }}" id="task-{{ .ID }}">
+      <div class="task-head">
+        <a class="task-name" href="{{ url $.BasePath "tasks" }}/{{ .ID }}">{{ .Name }}</a>
+        {{ if .DueText }}<span class="task-due">{{ .DueText }}</span>{{ end }}
+      </div>
+      <progress value="{{ .Progress }}" max="100" aria-label="{{ .Name }}">{{ .ProgressLabel }}</progress>
+      <div class="task-meta">
+        <span>{{ .EveryText }}</span>
+        <span>{{ .LastDoneText }}</span>
+      </div>
+      <details class="task-done">
+        <summary class="btn btn-small{{ if ne .State "ok" }} btn-primary{{ end }}">{{ t "tasks.mark_done" }}</summary>
+        <form method="post" action="{{ url $.BasePath "tasks" }}/{{ .ID }}/done"
+              hx-post="{{ url $.BasePath "tasks" }}/{{ .ID }}/done" class="task-done-form">
+          <label>{{ t "entry.notes" }}<input type="text" name="note"></label>
+          <label>{{ t "entry.cost" }}<input type="text" name="cost" inputmode="decimal"></label>
+          <button type="submit" class="btn btn-primary" hx-disabled-elt="this">{{ t "tasks.confirm_done" }}</button>
+        </form>
+      </details>
+    </li>
+    {{ end }}
+  </ul>
 </section>
 {{ end }}
 {{ else }}
 <p class="empty">{{ t "tasks.empty" }}</p>
 {{ end }}
 
+{{ if .Suggested }}
 <section class="task-suggested">
   <h3>{{ t "tasks.suggested" }}</h3>
   <p class="muted">{{ t "tasks.suggested_hint" }}</p>
-  <ul>
+  <ul class="rows">
     {{ range .Suggested }}
-    <li>
+    <li class="suggested-row">
       <span>{{ .Name }}</span>
       {{ if not .Added }}
       <form method="post" action="{{ url $.BasePath "tasks" }}/suggested" class="form-inline">
         <input type="hidden" name="key" value="{{ .Key }}">
-        <button type="submit" class="btn btn-secondary btn-small">{{ t "tasks.add" }}</button>
+        <button type="submit" class="btn btn-small btn-secondary">{{ t "tasks.add" }}</button>
       </form>
+      {{ else }}
+      <span class="muted">✓</span>
       {{ end }}
     </li>
     {{ end }}
   </ul>
 </section>
+{{ end }}
 {{ end }}

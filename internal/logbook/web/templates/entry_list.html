@@ -1,37 +1,37 @@
 {{ range .Entries }}
-<div class="entry {{ if .Hidden }}hidden{{ end }}" id="entry-{{ .ID }}">
-  <div class="entry-header">
-    <span class="entry-date">{{ date .At }}</span>
-    <span class="entry-type">{{ .TypeLabel }}</span>
-    <span class="entry-title">{{ .Title }}</span>
-  </div>
-  {{ if .Notes }}
-  <div class="entry-notes">{{ .Notes }}</div>
-  {{ end }}
-  {{ if .Cost }}
-  <div class="entry-cost">{{ .Cost }}</div>
-  {{ end }}
-  {{ if .BurnHours }}
-  <div class="entry-hours">{{ .BurnHours }} h</div>
-  {{ end }}
-  {{ if .By }}
-  <div class="entry-by">By: {{ .By }}</div>
-  {{ end }}
-  {{ if .Attachments }}
-  <div class="entry-attachments">
-    {{ range .Attachments }}
-    <a href="{{ .URL }}" class="attachment">{{ .Filename }}</a>
+<article class="entry entry-{{ .Type }}{{ if .Hidden }} hidden{{ end }}" id="entry-{{ .ID }}">
+  <time class="stamp" datetime="{{ .At.Format "2006-01-02T15:04:05Z07:00" }}" title="{{ date .At }}">
+    <span class="stamp-day">{{ day .At }}</span>
+    <span class="stamp-month">{{ month .At }}</span>
+  </time>
+  <div class="entry-body">
+    <div class="entry-header">
+      {{ if and .Title (ne .Title .TypeLabel) }}<span class="entry-type">{{ .TypeLabel }}</span>{{ end }}
+      <a class="entry-title" href="{{ url $.BasePath "entries" }}/{{ .ID }}">{{ if .Title }}{{ .Title }}{{ else }}{{ .TypeLabel }}{{ end }}</a>
+    </div>
+    {{ if .Notes }}
+    <p class="entry-notes">{{ .Notes }}</p>
     {{ end }}
+    {{ if .Attachments }}
+    <div class="entry-attachments">
+      {{ range .Attachments }}
+      <a href="{{ .URL }}" class="attachment">{{ .Filename }}</a>
+      {{ end }}
+    </div>
+    {{ end }}
+    <div class="entry-actions">
+      {{ if .By }}<span class="entry-by">{{ t "entry.by" .By }}</span>{{ end }}
+      <a href="{{ url $.BasePath "entries" }}/{{ .ID }}/edit" class="link-quiet">{{ t "entry.edit" }}</a>
+      <form method="POST" action="{{ url $.BasePath "entries" }}/{{ .ID }}/hide" class="form-inline">
+        <button type="submit" class="link-quiet" hx-post="{{ url $.BasePath "entries" }}/{{ .ID }}/hide" hx-target="#entry-{{ .ID }}" hx-swap="outerHTML">{{ if .Hidden }}{{ t "entry.show" }}{{ else }}{{ t "entry.hide" }}{{ end }}</button>
+      </form>
+    </div>
+  </div>
+  {{ if or .Cost .BurnHours }}
+  <div class="entry-figures">
+    {{ if .Cost }}<span class="entry-cost">{{ .Cost }}</span>{{ end }}
+    {{ if .BurnHours }}<span class="entry-hours">{{ .BurnHours }} h</span>{{ end }}
   </div>
   {{ end }}
-  <div class="entry-actions">
-    <a href="{{ url $.BasePath "entries" }}/{{ .ID }}" class="btn btn-small">View</a>
-    <a href="{{ url $.BasePath "entries" }}/{{ .ID }}/edit" class="btn btn-small">Edit</a>
-    <form method="POST" action="{{ url $.BasePath "entries" }}/{{ .ID }}/hide" class="form-inline">
-      <button type="submit" class="btn btn-small" hx-post="{{ url $.BasePath "entries" }}/{{ .ID }}/hide" hx-target="#entry-{{ .ID }}" hx-swap="outerHTML">
-        {{ if .Hidden }}Show{{ else }}Hide{{ end }}
-      </button>
-    </form>
-  </div>
-</div>
+</article>
 {{ end }}

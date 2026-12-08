@@ -6,40 +6,50 @@
   </div>
 </div>
 
-<div class="task-detail">
-  <p><span class="task-state">{{ .Task.StateLabel }}</span> {{ .Task.DueText }}</p>
-  <progress value="{{ .Task.Progress }}" max="100">{{ .Task.ProgressLabel }}</progress>
-  <p>{{ .Task.EveryText }}</p>
-  <p>{{ .Task.LastDoneText }}</p>
+<div class="task-detail task-group-{{ .Task.State }}">
+  <p class="task-status"><span class="state-dot" aria-hidden="true"></span><span class="task-state">{{ .Task.StateLabel }}</span>{{ if .Task.DueText }} <span class="task-due">{{ .Task.DueText }}</span>{{ end }}</p>
+  <progress value="{{ .Task.Progress }}" max="100" aria-label="{{ .Task.Name }}">{{ .Task.ProgressLabel }}</progress>
+  <div class="task-meta">
+    <span>{{ .Task.EveryText }}</span>
+    <span>{{ .Task.LastDoneText }}</span>
+  </div>
   {{ if .Task.Notes }}<p class="task-notes">{{ .Task.Notes }}</p>{{ end }}
-</div>
 
-<form method="post" action="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/done"
-      hx-post="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/done" class="task-done-form">
-  <input type="text" name="note" placeholder="{{ t "entry.notes" }}">
-  <input type="text" name="cost" placeholder="{{ t "entry.cost" }}" inputmode="decimal">
-  <button type="submit" class="btn btn-primary" hx-disabled-elt="this">{{ t "tasks.mark_done" }}</button>
-</form>
+  <form method="post" action="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/done"
+        hx-post="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/done" class="task-done-form">
+    <label>{{ t "entry.notes" }}<input type="text" name="note"></label>
+    <label>{{ t "entry.cost" }}<input type="text" name="cost" inputmode="decimal"></label>
+    <button type="submit" class="btn btn-primary" hx-disabled-elt="this">{{ t "tasks.mark_done" }}</button>
+  </form>
+</div>
 
 <section class="task-history">
   <h3>{{ t "tasks.history" }}</h3>
   {{ range .History }}
-  <div class="entry">
-    <div class="entry-header">
-      <span class="entry-date">{{ date .At }}</span>
-      <span class="entry-type">{{ .TypeLabel }}</span>
-      <span class="entry-title">{{ .Title }}</span>
+  <article class="entry entry-{{ .Type }}">
+    <time class="stamp" datetime="{{ .At.Format "2006-01-02T15:04:05Z07:00" }}" title="{{ date .At }}">
+      <span class="stamp-day">{{ day .At }}</span>
+      <span class="stamp-month">{{ month .At }}</span>
+    </time>
+    <div class="entry-body">
+      <a class="entry-title" href="{{ url $.BasePath "entries" }}/{{ .ID }}">{{ if .Title }}{{ .Title }}{{ else }}{{ .TypeLabel }}{{ end }}</a>
+      {{ if .Notes }}<p class="entry-notes">{{ .Notes }}</p>{{ end }}
     </div>
-    {{ if .Notes }}<div class="entry-notes">{{ .Notes }}</div>{{ end }}
-    {{ if .Cost }}<div class="entry-cost">{{ .Cost }}</div>{{ end }}
-    {{ if .BurnHours }}<div class="entry-hours">{{ .BurnHours }} h</div>{{ end }}
-  </div>
+    {{ if or .Cost .BurnHours }}
+    <div class="entry-figures">
+      {{ if .Cost }}<span class="entry-cost">{{ .Cost }}</span>{{ end }}
+      {{ if .BurnHours }}<span class="entry-hours">{{ .BurnHours }} h</span>{{ end }}
+    </div>
+    {{ end }}
+  </article>
   {{ else }}
   <p class="empty">{{ t "tasks.never_done" }}</p>
   {{ end }}
 </section>
 
-<form method="post" action="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/delete" class="form-inline">
-  <button type="submit" class="btn btn-danger">{{ t "tasks.delete" }}</button>
-</form>
+<div class="form-actions">
+  <form method="post" action="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/delete" class="form-inline">
+    <button type="submit" class="btn btn-danger">{{ t "tasks.delete" }}</button>
+  </form>
+</div>
 {{ end }}

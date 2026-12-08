@@ -1,17 +1,13 @@
 {{ define "content" }}
   {{/* Reminders banner */}}
   {{ if .Reminders }}
-  <div class="reminders-banner" role="alert">
+  <a class="reminders" href="{{ url .BasePath "tasks" }}" role="status">
     {{ range .Reminders }}
-    <div class="reminder reminder-{{ .State }}">
-      {{ if eq .State "soon" }}
-        {{ t "remind.soon" .TaskName }}
-      {{ else if eq .State "due" }}
-        {{ t "remind.due" .TaskName }}
-      {{ end }}
-    </div>
+    <span class="reminder reminder-{{ .State }}">
+      {{ if eq .State "soon" }}{{ t "remind.soon" .TaskName }}{{ else if eq .State "due" }}{{ t "remind.due" .TaskName }}{{ end }}
+    </span>
     {{ end }}
-  </div>
+  </a>
   {{ end }}
 
   <div class="page-header">
@@ -23,16 +19,18 @@
 
   {{/* Filters */}}
   <form class="filters" hx-get="{{ url .BasePath "entries" }}" hx-trigger="change" hx-target="#entries-list">
-    <input type="search" name="q" placeholder="{{ t "search" }}" value="{{ .Query }}">
-    <select name="type">
+    <input type="search" name="q" placeholder="{{ t "search" }}" aria-label="{{ t "search" }}" value="{{ .Query }}">
+    <select name="type" aria-label="{{ t "entry.type" }}">
       <option value="">{{ t "all_types" }}</option>
-      <option value="service" {{ if eq .Type "service" }}selected{{ end }}>Service</option>
-      <option value="cleaning" {{ if eq .Type "cleaning" }}selected{{ end }}>Cleaning</option>
-      <option value="repair" {{ if eq .Type "repair" }}selected{{ end }}>Repair</option>
-      <option value="technician" {{ if eq .Type "technician" }}selected{{ end }}>Technician</option>
-      <option value="chimney_sweep" {{ if eq .Type "chimney_sweep" }}selected{{ end }}>Chimney Sweep</option>
-      <option value="refill" {{ if eq .Type "refill" }}selected{{ end }}>Refill</option>
-      <option value="note" {{ if eq .Type "note" }}selected{{ end }}>Note</option>
+      <option value="service" {{ if eq .Type "service" }}selected{{ end }}>{{ t "type.service" }}</option>
+      <option value="cleaning" {{ if eq .Type "cleaning" }}selected{{ end }}>{{ t "type.cleaning" }}</option>
+      <option value="repair" {{ if eq .Type "repair" }}selected{{ end }}>{{ t "type.repair" }}</option>
+      <option value="technician" {{ if eq .Type "technician" }}selected{{ end }}>{{ t "type.technician" }}</option>
+      <option value="chimney_sweep" {{ if eq .Type "chimney_sweep" }}selected{{ end }}>{{ t "type.chimney_sweep" }}</option>
+      <option value="refill" {{ if eq .Type "refill" }}selected{{ end }}>{{ t "type.refill" }}</option>
+      <option value="alarm" {{ if eq .Type "alarm" }}selected{{ end }}>{{ t "type.alarm" }}</option>
+      <option value="summary" {{ if eq .Type "summary" }}selected{{ end }}>{{ t "type.summary" }}</option>
+      <option value="note" {{ if eq .Type "note" }}selected{{ end }}>{{ t "type.note" }}</option>
     </select>
   </form>
 
@@ -43,7 +41,7 @@
 
   {{/* Load more button */}}
   {{ if .HasMore }}
-  <button class="btn btn-secondary" hx-get="{{ url .BasePath "entries" }}?cursor={{ .NextCursor }}" hx-target="#entries-list" hx-trigger="click" hx-disabled-elt="this">
+  <button class="btn btn-secondary load-more" hx-get="{{ url .BasePath "entries" }}?cursor={{ .NextCursor }}" hx-target="#entries-list" hx-trigger="click" hx-disabled-elt="this">
     {{ t "load_more" }}
   </button>
   {{ end }}

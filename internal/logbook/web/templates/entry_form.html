@@ -1,4 +1,7 @@
 {{ define "content" }}
+<div class="page-header">
+  <h2>{{ if .IsEdit }}{{ t "entry.edit" }}{{ else }}{{ t "entry.new" }}{{ end }}</h2>
+</div>
 <form method="POST" {{ if .IsEdit }}action="{{ url .BasePath "entries" }}/{{ .Entry.ID }}"{{ else }}action="{{ url .BasePath "entries" }}"{{ end }} enctype="multipart/form-data" hx-encoding="multipart/form-data">
   {{ if .IsEdit }}
   <input type="hidden" name="id" value="{{ .Entry.ID }}">

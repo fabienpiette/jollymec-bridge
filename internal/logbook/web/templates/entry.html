@@ -1,43 +1,43 @@
 {{ define "content" }}
-<div class="entry-detail">
-  <div class="entry-header">
-    <span class="entry-date">{{ date .At }}</span>
-    <span class="entry-type">{{ .TypeLabel }}</span>
-    <h2 class="entry-title">{{ .Title }}</h2>
+<article class="entry-detail entry-{{ .Type }}{{ if .Hidden }} hidden{{ end }}">
+  <div class="page-header">
+    <div class="entry-heading">
+      <time class="stamp" datetime="{{ .At.Format "2006-01-02T15:04:05Z07:00" }}" title="{{ date .At }}">
+        <span class="stamp-day">{{ day .At }}</span>
+        <span class="stamp-month">{{ month .At }}</span>
+      </time>
+      <div>
+        {{ if and .Title (ne .Title .TypeLabel) }}<span class="entry-type">{{ .TypeLabel }}</span>{{ end }}
+        <h2>{{ if .Title }}{{ .Title }}{{ else }}{{ .TypeLabel }}{{ end }}</h2>
+      </div>
+    </div>
+    <div class="actions">
+      <a href="{{ url $.BasePath "entries" }}/{{ .ID }}/edit" class="btn btn-secondary">{{ t "entry.edit" }}</a>
+    </div>
   </div>
-  
+
   {{ if .Notes }}
-  <div class="entry-notes">{{ .Notes }}</div>
+  <p class="entry-notes">{{ .Notes }}</p>
   {{ end }}
-  
-  {{ if .Cost }}
-  <div class="entry-cost">{{ .Cost }}</div>
-  {{ end }}
-  
-  {{ if .BurnHours }}
-  <div class="entry-hours">{{ .BurnHours }} h</div>
-  {{ end }}
-  
-  {{ if .By }}
-  <div class="entry-by">By: {{ .By }}</div>
-  {{ end }}
-  
-  {{ if .Source }}
-  <div class="entry-source">Source: {{ .Source }}</div>
-  {{ end }}
-  
+
+  <dl class="entry-facts">
+    <dt>{{ t "entry.at" }}</dt>
+    <dd>{{ date .At }}</dd>
+    {{ if .Cost }}<dt>{{ t "entry.cost" }}</dt><dd><strong>{{ .Cost }}</strong></dd>{{ end }}
+    {{ if .BurnHours }}<dt>{{ t "entry.hours" }}</dt><dd>{{ .BurnHours }} h</dd>{{ end }}
+    {{ if .By }}<dt>{{ t "entry.who" }}</dt><dd>{{ .By }}</dd>{{ end }}
+  </dl>
+  {{ if eq (printf "%s" .Source) "auto" }}<p class="muted">{{ t "entry.auto" }}</p>{{ end }}
+
   {{ template "attachments" .AttachmentList }}
-  
-  <div class="entry-actions">
-    <a href="{{ url $.BasePath "entries" }}/{{ .ID }}/edit" class="btn btn-primary">Edit</a>
-    <form method="POST" action="{{ url $.BasePath "entries" }}/{{ .ID }}/delete" class="form-inline">
-      <button type="submit" class="btn btn-danger">Delete</button>
-    </form>
+
+  <div class="form-actions">
     <form method="POST" action="{{ url $.BasePath "entries" }}/{{ .ID }}/hide" class="form-inline">
-      <button type="submit" class="btn btn-secondary">
-        {{ if .Hidden }}Show{{ else }}Hide{{ end }}
-      </button>
+      <button type="submit" class="btn btn-secondary">{{ if .Hidden }}{{ t "entry.show" }}{{ else }}{{ t "entry.hide" }}{{ end }}</button>
+    </form>
+    <form method="POST" action="{{ url $.BasePath "entries" }}/{{ .ID }}/delete" class="form-inline">
+      <button type="submit" class="btn btn-danger">{{ t "delete" }}</button>
     </form>
   </div>
-</div>
+</article>
 {{ end }}

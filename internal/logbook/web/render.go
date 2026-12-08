@@ -50,6 +50,8 @@ func newTemplater(lang stove.Language, currency string, loc *time.Location, base
 		"url":       t.url,
 		"money":     t.money,
 		"date":      t.date,
+		"day":       t.day,
+		"month":     t.month,
 		"hours":     t.hours,
 		"add":       func(a, b int) int { return a + b },
 		"hasPrefix": strings.HasPrefix,
@@ -149,6 +151,36 @@ func (t *templater) date(tm time.Time) string {
 		loc = time.Local
 	}
 	return tm.In(loc).Format("2006-01-02 15:04")
+}
+
+// day returns the day of the month of tm in the display time zone, for the
+// journal's date stamp.
+func (t *templater) day(tm time.Time) string {
+	loc := t.loc
+	if loc == nil {
+		loc = time.Local
+	}
+	return tm.In(loc).Format("02")
+}
+
+var monthsFR = [12]string{"janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."}
+
+// month returns the short month (and the year when it is not the current
+// one) of tm in the display time zone, in the UI language.
+func (t *templater) month(tm time.Time) string {
+	loc := t.loc
+	if loc == nil {
+		loc = time.Local
+	}
+	lt := tm.In(loc)
+	m := lt.Format("Jan")
+	if t.lang == stove.French {
+		m = monthsFR[lt.Month()-1]
+	}
+	if lt.Year() != time.Now().In(loc).Year() {
+		m += " " + lt.Format("2006")
+	}
+	return m
 }
 
 // hours formats hours as a float with one decimal.
@@ -324,6 +356,21 @@ type templateData struct {
 	IsHX      bool
 	PageTitle string
 	CSRFToken string
+	// Section is the navigation entry the page belongs to (journal, parts,
+	// tasks, costs or settings), used to mark it as the current page.
+	Section string
+}
+
+// sectionOf maps a request path to its navigation section.
+func sectionOf(path, basePath string) string {
+	rest := strings.TrimPrefix(path, strings.TrimSuffix(basePath, "/"))
+	rest = strings.TrimPrefix(rest, "/")
+	first, _, _ := strings.Cut(rest, "/")
+	switch first {
+	case "parts", "tasks", "costs", "settings":
+		return first
+	}
+	return "journal"
 }
 
 // newTemplateData creates a new templateData with common values.
@@ -335,7 +382,8 @@ func newTemplateData(r *http.Request, d Deps) templateData {
 		Version:   d.Version,
 		User:      contextUser(r),
 		IsHX:      r.Header.Get("HX-Request") == "true",
-		PageTitle: "JollyMec Logbook",
+		PageTitle: i18n.T(d.Lang, "app.name"),
+		Section:   sectionOf(r.URL.Path, d.BasePath),
 		CSRFToken: "", // Will be implemented if needed
 	}
 }

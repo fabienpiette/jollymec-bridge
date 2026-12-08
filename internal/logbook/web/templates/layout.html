@@ -4,38 +4,31 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
-  <title>{{ .PageTitle }} - JollyMec Logbook</title>
+  <meta name="theme-color" content="#23272B">
+  <title>{{ .PageTitle }} · {{ t "app.name" }}</title>
+  <link rel="preload" href="{{ url .BasePath "static/fonts/Lexend.woff" }}" as="font" type="font/woff" crossorigin>
   <link rel="stylesheet" href="{{ url .BasePath "static/style.css" }}">
+  <link rel="icon" href="{{ url .BasePath "static/icon.svg" }}" type="image/svg+xml">
   <script src="{{ url .BasePath "static/htmx.min.js" }}"></script>
   <link rel="manifest" href="{{ url .BasePath "manifest.webmanifest" }}">
 </head>
 <body>
-  <header>
-    <h1>JollyMec Logbook</h1>
+  <header class="topbar">
+    <a class="brand" href="{{ url .BasePath }}">{{ t "app.name" }}</a>
     {{ if .User }}<span class="user">{{ .User }}</span>{{ end }}
   </header>
+
+  <nav class="nav" aria-label="{{ t "app.name" }}">
+    <a href="{{ url .BasePath }}" class="nav-item"{{ if eq .Section "journal" }} aria-current="page"{{ end }}>{{ t "nav.journal" }}</a>
+    <a href="{{ url .BasePath "tasks" }}" class="nav-item"{{ if eq .Section "tasks" }} aria-current="page"{{ end }}>{{ t "nav.tasks" }}</a>
+    <a href="{{ url .BasePath "parts" }}" class="nav-item"{{ if eq .Section "parts" }} aria-current="page"{{ end }}>{{ t "nav.parts" }}</a>
+    <a href="{{ url .BasePath "costs" }}" class="nav-item"{{ if eq .Section "costs" }} aria-current="page"{{ end }}>{{ t "nav.costs" }}</a>
+    <a href="{{ url .BasePath "settings" }}" class="nav-item"{{ if eq .Section "settings" }} aria-current="page"{{ end }}>{{ t "nav.settings" }}</a>
+  </nav>
 
   <main>
     {{ block "content" . }}{{ end }}
   </main>
-
-  <nav class="nav-bottom">
-    <a href="{{ url .BasePath }}" class="nav-item" {{ if eq .PageTitle "Journal" }}aria-current="page"{{ end }}>
-      <span>{{ t "nav.journal" }}</span>
-    </a>
-    <a href="{{ url .BasePath "parts" }}" class="nav-item">
-      <span>{{ t "nav.parts" }}</span>
-    </a>
-    <a href="{{ url .BasePath "tasks" }}" class="nav-item">
-      <span>{{ t "nav.tasks" }}</span>
-    </a>
-    <a href="{{ url .BasePath "costs" }}" class="nav-item">
-      <span>{{ t "nav.costs" }}</span>
-    </a>
-    <a href="{{ url .BasePath "settings" }}" class="nav-item">
-      <span>{{ t "nav.settings" }}</span>
-    </a>
-  </nav>
 
   {{ block "scripts" . }}{{ end }}
 </body>

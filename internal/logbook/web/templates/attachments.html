@@ -1,5 +1,5 @@
 {{ define "attachments" }}
-<div id="attachments" class="entry-attachments">
+<section id="attachments" class="attachments-panel">
   <h3>{{ t "attachment.title" }}</h3>
   {{ if .Attachments }}
   <ul class="attachment-list">
@@ -9,10 +9,10 @@
       <a href="{{ .URL }}" target="_blank" rel="noopener">
         <img src="{{ .URL }}" alt="{{ .Filename }}" loading="lazy" decoding="async">
       </a>
+      <span class="attachment-meta">{{ .Filename }}</span>
       {{ else }}
       <a href="{{ .URL }}" target="_blank" rel="noopener">{{ .Filename }}</a>
       {{ end }}
-      <span class="attachment-meta">{{ .Filename }} ({{ .Mime }}, {{ .Size }} bytes)</span>
       <form method="POST" action="{{ url $.BasePath "attachments" }}/{{ .ID }}/delete" class="form-inline"
             hx-post="{{ url $.BasePath "attachments" }}/{{ .ID }}/delete"
             hx-target="#attachments" hx-swap="outerHTML">
@@ -42,5 +42,5 @@
     <button type="submit" class="btn btn-primary">{{ t "attachment.upload" }}</button>
   </form>
   {{ end }}
-</div>
+</section>
 {{ end }}
