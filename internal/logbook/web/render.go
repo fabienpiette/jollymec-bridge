@@ -505,6 +505,7 @@ type costsData struct {
 	ChartWidth  int
 	ChartHeight int
 	AriaLabel   string
+	Shipping    string // formatted; empty when no purchase had shipping
 }
 
 // settingsData holds data for the settings page.
@@ -563,6 +564,7 @@ func entryTypeLabel(t store.EntryType, lang stove.Language) string {
 		store.TypeAlarm:        "type.alarm",
 		store.TypeSummary:      "type.summary",
 		store.TypeNote:         "type.note",
+		store.TypePurchase:     "type.purchase",
 	}
 	if key, ok := keys[t]; ok {
 		return i18n.T(lang, key)

@@ -43,6 +43,9 @@ func handleCosts(w http.ResponseWriter, r *http.Request, d Deps, t *templater) {
 	data.PageTitle = i18n.T(d.Lang, "nav.costs")
 	data.Total = formatCost(&rep.Total, d.Lang, d.Currency)
 	data.Empty = len(rep.ByYear) == 0 && len(rep.ByType) == 0 && len(rep.ByPart) == 0
+	if rep.ShippingCents > 0 {
+		data.Shipping = formatCost(&rep.ShippingCents, d.Lang, d.Currency)
+	}
 
 	if !data.Empty {
 		for _, line := range rep.ByYear {

@@ -77,3 +77,24 @@ func TestCostsEmpty(t *testing.T) {
 		t.Errorf("empty costs page should show a friendly empty state, body:\n%s", body)
 	}
 }
+
+func TestCostsPageShowsPurchaseAndShipping(t *testing.T) {
+	d := testDeps(t)
+	d.Lang = stove.French
+	ctx := context.Background()
+	if _, err := d.Store.CreatePurchase(ctx, store.NewPurchase{
+		At: time.Date(2026, 10, 22, 0, 0, 0, 0, time.Local), Title: "FAC", Supplier: "S", Source: "import",
+		ShippingCents: 1146, TotalCents: 6186,
+		Lines: []store.NewPurchaseLine{{NewPart: &store.Part{Name: "Support droit"}, Quantity: 2, UnitCents: 2520}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	New(d).ServeHTTP(w, httptest.NewRequest("GET", "/costs", nil))
+	body := w.Body.String()
+	for _, want := range []string{"Achat", "Livraison", "11,46 €", "50,40 €", "61,86 €"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("costs page should contain %q", want)
+		}
+	}
+}
