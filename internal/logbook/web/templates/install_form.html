@@ -11,6 +11,7 @@
 {{ end }}
 
 <form method="post" action="{{ url .BasePath "parts" }}/{{ .Part.ID }}/install">
+  <input type="hidden" name="nonce" value="{{ .Nonce }}">
   <div class="form-group">
     <label for="installed_at">{{ t "parts.installed_at" }}</label>
     <input type="datetime-local" id="installed_at" name="installed_at" value="{{ .InstalledAt }}" required>

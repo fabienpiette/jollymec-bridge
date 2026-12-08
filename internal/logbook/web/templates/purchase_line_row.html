@@ -35,6 +35,15 @@
     <input type="date" id="installed_{{ .Index }}" name="installed_{{ .Index }}" value="{{ .Installed }}" aria-describedby="installed_hint_{{ .Index }}">
     <span class="hint" id="installed_hint_{{ .Index }}">{{ t "purchase.installed_hint" }}</span>
   </div>
+  {{ if .Links }}
+  <div class="form-group">
+    <label for="link_{{ .Index }}">{{ t "purchase.link" }}</label>
+    <select id="link_{{ .Index }}" name="link_{{ .Index }}">
+      <option value="">{{ t "purchase.link_none" }}</option>
+      {{ $sel := .Link }}{{ range .Links }}<option value="{{ .ID }}"{{ if eq .ID $sel }} selected{{ end }}>{{ .Label }}</option>{{ end }}
+    </select>
+  </div>
+  {{ end }}
   {{ with .Error }}<p class="error">{{ . }}</p>{{ end }}
 </fieldset>
 {{ end }}

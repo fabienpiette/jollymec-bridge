@@ -106,6 +106,7 @@ type installFormData struct {
 	Notes          string
 	ReplaceCurrent bool
 	FromStock      *stockLine
+	Nonce          string
 	Errors         map[string]string
 }
 
@@ -446,7 +447,7 @@ func handleInstallPartForm(w http.ResponseWriter, r *http.Request, d Deps, t *te
 		Supplier:       part.Supplier,
 		ReplaceCurrent: true,
 	}
-	if sl, err := oldestStock(ctx, d, id); err != nil {
+	if sl, err := oldestStock(ctx, d, id, time.Now()); err != nil {
 		http.Error(w, "failed to get stock", http.StatusInternalServerError)
 		return
 	} else if sl != nil {
@@ -464,6 +465,7 @@ func handleInstallPartForm(w http.ResponseWriter, r *http.Request, d Deps, t *te
 		data.InstalledHours = formatCompact(d.Lang, *h)
 	}
 	data.PageTitle = info.Name
+	data.Nonce = newNonce()
 	if err := t.renderPage(w, "install_form.html", data); err != nil {
 		renderFailure(w, err)
 	}
@@ -506,7 +508,7 @@ func handleInstallPart(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 		disp := installationToDisplay(*current, time.Now(), currentHours(d), d)
 		data.Current = &disp
 	}
-	data.FromStock, _ = oldestStock(ctx, d, id)
+	data.FromStock, _ = oldestStock(ctx, d, id, time.Now())
 
 	installedAt, err := parseDateTime(values["installed_at"], d.Loc)
 	if err != nil {
@@ -539,44 +541,46 @@ func handleInstallPart(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 		installedHours = *hours
 	}
 
-	entryID := int64(0)
-	if s := strings.TrimSpace(values["entry_id"]); s != "" {
-		if v, err := strconv.ParseInt(s, 10, 64); err == nil && v > 0 {
-			entryID = v
+	guardOnce(w, r, values["nonce"], func() string {
+		entryID := int64(0)
+		if s := strings.TrimSpace(values["entry_id"]); s != "" {
+			if v, err := strconv.ParseInt(s, 10, 64); err == nil && v > 0 {
+				entryID = v
+			}
 		}
-	}
-	if entryID == 0 {
-		entry := store.Entry{
-			At:     installedAt,
-			Type:   store.TypeRepair,
-			Title:  i18n.T(d.Lang, "parts.entry_title", part.Name),
-			By:     contextUser(r),
-			Source: "manual",
+		if entryID == 0 {
+			entry := store.Entry{
+				At:     installedAt,
+				Type:   store.TypeRepair,
+				Title:  i18n.T(d.Lang, "parts.entry_title", part.Name),
+				By:     contextUser(r),
+				Source: "manual",
+			}
+			if hours != nil {
+				entry.BurnHoursAt = hours
+			}
+			entryID, err = d.Store.AddEntry(ctx, entry)
+			if err != nil {
+				http.Error(w, "failed to create install entry", http.StatusInternalServerError)
+				return ""
+			}
 		}
-		if hours != nil {
-			entry.BurnHoursAt = hours
-		}
-		entryID, err = d.Store.AddEntry(ctx, entry)
-		if err != nil {
-			http.Error(w, "failed to create install entry", http.StatusInternalServerError)
-			return
-		}
-	}
 
-	in := store.Installation{
-		PartID:         id,
-		InstalledAt:    installedAt,
-		InstalledHours: installedHours,
-		PriceCents:     price,
-		Supplier:       strings.TrimSpace(values["supplier"]),
-		Notes:          values["notes"],
-		InstallEntryID: &entryID,
-	}
-	if _, err := installMaybeFromStock(ctx, d, in, values["from_stock"] == "on", data.ReplaceCurrent, "replaced"); err != nil {
-		http.Error(w, "failed to install part", http.StatusInternalServerError)
-		return
-	}
-	http.Redirect(w, r, joinBase(d.BasePath, "parts", strconv.FormatInt(id, 10)), http.StatusSeeOther)
+		in := store.Installation{
+			PartID:         id,
+			InstalledAt:    installedAt,
+			InstalledHours: installedHours,
+			PriceCents:     price,
+			Supplier:       strings.TrimSpace(values["supplier"]),
+			Notes:          values["notes"],
+			InstallEntryID: &entryID,
+		}
+		if _, err := installMaybeFromStock(ctx, d, in, values["from_stock"] == "on", data.ReplaceCurrent, "replaced"); err != nil {
+			http.Error(w, "failed to install part", http.StatusInternalServerError)
+			return ""
+		}
+		return joinBase(d.BasePath, "parts", strconv.FormatInt(id, 10))
+	})
 }
 
 func partFromForm(values map[string]string, d Deps) (store.Part, partFormFields, map[string]string) {
@@ -630,6 +634,7 @@ func renderPartFormStatus(w http.ResponseWriter, r *http.Request, d Deps, t *tem
 
 func renderInstallForm(w http.ResponseWriter, r *http.Request, d Deps, t *templater, data installFormData) {
 	data.PageTitle = data.Part.Name
+	data.Nonce = newNonce()
 	if err := t.renderPageStatus(w, http.StatusUnprocessableEntity, "install_form.html", data); err != nil {
 		renderFailure(w, err)
 	}

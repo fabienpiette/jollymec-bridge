@@ -181,3 +181,85 @@ func httptestRecorder(h http.Handler, req *http.Request) *httptest.ResponseRecor
 	h.ServeHTTP(w, req)
 	return w
 }
+
+// --- final review fixes ---
+
+func TestEditingInstallEntryDoesNotReinstall(t *testing.T) {
+	d := frDeps(t)
+	ctx := context.Background()
+	part, _ := d.Store.AddPart(ctx, store.Part{Name: "Joint de porte", Reference: "JP"})
+	buy(t, d.Store, part, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), 1800)
+	buy(t, d.Store, part, time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC), 1800)
+	h := New(d)
+	req := newMultipartRequest("POST", "/entries", map[string]string{"at": "2026-11-02T10:00", "type": "repair", "title": "Joint",
+		"part_id": itoa(part), "from_stock": "on", "replace_current": "on"}, nil)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	httptestRecorder(h, req)
+	es, _ := d.Store.Entries(ctx, store.EntryFilter{Types: []store.EntryType{store.TypeRepair}})
+	id := es[0].ID
+	for range 3 {
+		_, body := getBody(t, h, "/entries/"+itoa(id)+"/edit")
+		fields := map[string]string{"title": "Joint changé"}
+		for _, n := range []string{"at", "type", "notes", "cost", "part_id", "part_price"} {
+			v, _ := inputValue(body, n)
+			fields[n] = v
+		}
+		if strings.Contains(body, `name="from_stock" checked`) {
+			fields["from_stock"] = "on"
+		}
+		fields["replace_current"] = "on"
+		req := newMultipartRequest("POST", "/entries/"+itoa(id), fields, nil)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		if w := httptestRecorder(h, req); w.Code >= 400 {
+			t.Fatalf("edit: %d %s", w.Code, w.Body.String())
+		}
+	}
+	if n, _ := d.Store.Stock(ctx, part); n != 1 {
+		t.Fatalf("stock = %d after editing, want 1", n)
+	}
+	if ins, _ := d.Store.Installations(ctx, part); len(ins) != 1 {
+		t.Fatalf("installations = %d", len(ins))
+	}
+	if rep, _ := d.Store.Costs(ctx, time.UTC); rep.Total != 3600 {
+		t.Fatalf("costs = %d", rep.Total)
+	}
+}
+
+func TestInstallFromStockIgnoresLaterPurchase(t *testing.T) {
+	d := frDeps(t)
+	ctx := context.Background()
+	part, _ := d.Store.AddPart(ctx, store.Part{Name: "Support"})
+	buy(t, d.Store, part, time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC), 2520)
+	w := postForm(New(d), "/parts/"+itoa(part)+"/install", url.Values{"installed_at": {"2024-03-01T10:00"}, "price": {"20,00"},
+		"from_stock": {"on"}})
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("status %d", w.Code)
+	}
+	if n, _ := d.Store.Stock(ctx, part); n != 1 {
+		t.Fatalf("a 2024 installation took the 2026 spare (stock %d)", n)
+	}
+}
+
+func TestInstallFormPostedTwiceInstallsOnce(t *testing.T) {
+	d := frDeps(t)
+	ctx := context.Background()
+	part, _ := d.Store.AddPart(ctx, store.Part{Name: "Support"})
+	buy(t, d.Store, part, time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC), 2520)
+	h := New(d)
+	_, body := getBody(t, h, "/parts/"+itoa(part)+"/install")
+	nonce, _ := inputValue(body, "nonce")
+	if nonce == "" {
+		t.Fatal("install form has no nonce")
+	}
+	v := url.Values{"installed_at": {"2026-11-01T10:00"}, "price": {"25,20"}, "from_stock": {"on"}, "nonce": {nonce}}
+	first, second := postForm(h, "/parts/"+itoa(part)+"/install", v), postForm(h, "/parts/"+itoa(part)+"/install", v)
+	if first.Code != http.StatusSeeOther || second.Code != http.StatusSeeOther || first.Header().Get("Location") != second.Header().Get("Location") {
+		t.Fatalf("codes %d %d", first.Code, second.Code)
+	}
+	if ins, _ := d.Store.Installations(ctx, part); len(ins) != 1 {
+		t.Fatalf("installations = %d", len(ins))
+	}
+	if rep, _ := d.Store.Costs(ctx, time.UTC); rep.Total != 2520 {
+		t.Fatalf("costs = %d", rep.Total)
+	}
+}

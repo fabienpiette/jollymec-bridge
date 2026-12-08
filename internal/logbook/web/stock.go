@@ -37,8 +37,8 @@ type stockLine struct {
 	UnitCents int64
 }
 
-func oldestStock(ctx context.Context, d Deps, partID int64) (*stockLine, error) {
-	l, ok, err := d.Store.OldestStockLine(ctx, partID)
+func oldestStock(ctx context.Context, d Deps, partID int64, at time.Time) (*stockLine, error) {
+	l, ok, err := d.Store.OldestStockLine(ctx, partID, at)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -51,7 +51,7 @@ func oldestStock(ctx context.Context, d Deps, partID int64) (*stockLine, error) 
 // last unit went meanwhile, the installation is saved as a manual one.
 func installMaybeFromStock(ctx context.Context, d Deps, in store.Installation, fromStock, replace bool, reason string) (int64, error) {
 	if fromStock {
-		l, ok, err := d.Store.OldestStockLine(ctx, in.PartID)
+		l, ok, err := d.Store.OldestStockLine(ctx, in.PartID, in.InstalledAt)
 		if err != nil {
 			return 0, err
 		}

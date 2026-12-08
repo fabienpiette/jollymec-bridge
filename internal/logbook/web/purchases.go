@@ -27,6 +27,8 @@ type purchaseLineForm struct {
 	Installed                          string // YYYY-MM-DD, optional
 	Error                              string
 	Parts                              []partOption
+	Link                               string       // id of a hand-typed installation this line paid for
+	Links                              []partOption // candidates, for an existing part
 }
 
 type partOption struct {
@@ -47,6 +49,7 @@ type purchaseFormData struct {
 	DuplicateID                      int64
 	CanUpload                        bool
 	IsEdit                           bool
+	Nonce                            string
 }
 
 // addLineData drives the "add a line" button; OOB re-renders it with the
@@ -208,6 +211,12 @@ func renderPurchaseForm(ctx context.Context, w http.ResponseWriter, d Deps, t *t
 	}
 	for i := range form.Lines {
 		form.Lines[i].Parts = opts
+		links, err := linkOptions(ctx, d, form.Lines[i].Part)
+		if err != nil {
+			http.Error(w, "failed to list installations", http.StatusInternalServerError)
+			return
+		}
+		form.Lines[i].Links = links
 	}
 	if form.Review {
 		form.PageTitle = i18n.T(d.Lang, "purchase.review")
@@ -217,6 +226,7 @@ func renderPurchaseForm(ctx context.Context, w http.ResponseWriter, d Deps, t *t
 		form.PageTitle = i18n.T(d.Lang, "purchase.new")
 	}
 	form.CanUpload = form.Hold == "" && !form.IsEdit
+	form.Nonce = newNonce()
 	if err := t.renderPageStatus(w, status, "purchase_form.html", form); err != nil {
 		renderFailure(w, err)
 	}
@@ -294,7 +304,7 @@ func parsePurchaseForm(r *http.Request, d Deps) (store.NewPurchase, purchaseForm
 		lf := purchaseLineForm{Index: i, Ref: strings.TrimSpace(r.FormValue("ref_" + s)), Name: strings.TrimSpace(r.FormValue("name_" + s)),
 			Manufacturer: strings.TrimSpace(r.FormValue("manufacturer_" + s)), Qty: strings.TrimSpace(r.FormValue("qty_" + s)),
 			Unit: strings.TrimSpace(r.FormValue("unit_" + s)), UnitHT: r.FormValue("unit_ht_" + s), Rate: r.FormValue("rate_" + s),
-			Part: r.FormValue("part_" + s), Installed: r.FormValue("installed_" + s)}
+			Part: r.FormValue("part_" + s), Installed: r.FormValue("installed_" + s), Link: r.FormValue("link_" + s)}
 		if lf.Part == "" {
 			lf.Part = "new"
 		}
@@ -367,6 +377,16 @@ func parseLine(lf purchaseLineForm, supplier string, d Deps) (store.NewPurchaseL
 	if v, err := strconv.Atoi(lf.Rate); err == nil {
 		l.TaxRateBP = &v
 	}
+	if lf.Link != "" && l.PartID != nil {
+		id, err := strconv.ParseInt(lf.Link, 10, 64)
+		if err != nil {
+			return bad("purchase.error_link")
+		}
+		if lf.Installed != "" {
+			return bad("purchase.error_both")
+		}
+		l.LinkInstallationID = &id
+	}
 	if lf.Installed != "" {
 		at, err := time.ParseInLocation("2006-01-02", lf.Installed, d.Loc)
 		if err != nil {
@@ -380,7 +400,6 @@ func parseLine(lf purchaseLineForm, supplier string, d Deps) (store.NewPurchaseL
 // handleCreatePurchase saves a reviewed import or a manual purchase
 // (POST /purchases).
 func handleCreatePurchase(w http.ResponseWriter, r *http.Request, d Deps, t *templater) {
-	ctx := r.Context()
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 		if err := r.ParseMultipartForm(32 << 20); err != nil {
 			http.Error(w, "invalid form data", http.StatusBadRequest)
@@ -391,12 +410,19 @@ func handleCreatePurchase(w http.ResponseWriter, r *http.Request, d Deps, t *tem
 		http.Error(w, "invalid form data", http.StatusBadRequest)
 		return
 	}
+	guardOnce(w, r, r.FormValue("nonce"), func() string { return savePurchase(w, r, d, t) })
+}
+
+// savePurchase validates and saves the posted purchase. It returns the
+// redirect target, or "" after writing its own response.
+func savePurchase(w http.ResponseWriter, r *http.Request, d Deps, t *templater) string {
+	ctx := r.Context()
 	p, form, ok := parsePurchaseForm(r, d)
 	form.templateData = newTemplateData(r, d)
 	form.Action = urlJoin(d.BasePath, "purchases")
 	if !ok {
 		renderPurchaseForm(ctx, w, d, t, http.StatusUnprocessableEntity, form)
-		return
+		return ""
 	}
 	hold := holdingFor(d.Store.Dir())
 	if form.Hold != "" {
@@ -406,10 +432,10 @@ func handleCreatePurchase(w http.ResponseWriter, r *http.Request, d Deps, t *tem
 			if id, ok, _ := d.Store.PurchaseByNumber(ctx, p.Supplier, p.InvoiceNumber); ok {
 				form.DuplicateID = id
 				renderPurchaseForm(ctx, w, d, t, http.StatusConflict, form)
-				return
+				return ""
 			}
 			renderImportForm(w, r, d, t, http.StatusGone, i18n.T(d.Lang, "purchase.expired"), 0)
-			return
+			return ""
 		}
 		f.Close()
 	}
@@ -418,12 +444,12 @@ func handleCreatePurchase(w http.ResponseWriter, r *http.Request, d Deps, t *tem
 	if errors.Is(err, store.ErrDuplicateInvoice) {
 		form.DuplicateID, _, _ = d.Store.PurchaseByNumber(ctx, p.Supplier, p.InvoiceNumber)
 		renderPurchaseForm(ctx, w, d, t, http.StatusConflict, form)
-		return
+		return ""
 	}
 	if err != nil {
 		form.Errors["lines"] = err.Error()
 		renderPurchaseForm(ctx, w, d, t, http.StatusUnprocessableEntity, form)
-		return
+		return ""
 	}
 
 	if form.Hold != "" {
@@ -441,7 +467,7 @@ func handleCreatePurchase(w http.ResponseWriter, r *http.Request, d Deps, t *tem
 			f.Close()
 		}
 	}
-	http.Redirect(w, r, urlJoin(d.BasePath, "entries/"+strconv.FormatInt(entryID, 10)), http.StatusSeeOther)
+	return urlJoin(d.BasePath, "entries/"+strconv.FormatInt(entryID, 10))
 }
 
 // attachHeld moves a held invoice onto the purchase entry. A failure leaves
@@ -673,4 +699,26 @@ func buildPurchaseView(ctx context.Context, d Deps, entryID int64) (*purchaseVie
 	}
 	v.Locked = len(used) > 0
 	return v, nil
+}
+
+// linkOptions lists the hand-typed installations of an existing part that an
+// invoice line could have paid for.
+func linkOptions(ctx context.Context, d Deps, part string) ([]partOption, error) {
+	id, err := strconv.ParseInt(part, 10, 64)
+	if err != nil {
+		return nil, nil // new part: nothing to link
+	}
+	ins, err := d.Store.ManualInstallations(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var out []partOption
+	for _, in := range ins {
+		label := i18n.T(d.Lang, "purchase.link_option", longDate(in.InstalledAt, d.Lang, d.Loc))
+		if in.PriceCents != nil {
+			label += " (" + formatCost(in.PriceCents, d.Lang, d.Currency) + ")"
+		}
+		out = append(out, partOption{ID: strconv.FormatInt(in.ID, 10), Label: label})
+	}
+	return out, nil
 }

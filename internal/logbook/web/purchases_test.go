@@ -456,7 +456,7 @@ func partID(t *testing.T, s *store.Store, ref string) int64 {
 
 func installFromStock(t *testing.T, s *store.Store, part int64) {
 	t.Helper()
-	l, ok, _ := s.OldestStockLine(context.Background(), part)
+	l, ok, _ := s.OldestStockLine(context.Background(), part, time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
 	if !ok {
 		t.Fatal("no stock")
 	}
@@ -612,5 +612,51 @@ func TestJournalFilterOffersPurchase(t *testing.T) {
 	_, body := getBody(t, New(d), "/")
 	if !strings.Contains(body, `<option value="purchase"`) || !strings.Contains(body, "Achat") {
 		t.Fatal("journal filter lacks Achat")
+	}
+}
+
+func TestManualPurchasePostedTwiceCreatesOne(t *testing.T) {
+	d := testDeps(t)
+	h := New(d)
+	_, body := getBody(t, h, "/purchases/new")
+	nonce, _ := inputValue(body, "nonce")
+	if nonce == "" {
+		t.Fatal("form has no nonce")
+	}
+	v := manualValues()
+	v.Set("nonce", nonce)
+	first, second := postForm(h, "/purchases", v), postForm(h, "/purchases", v)
+	if first.Code != http.StatusSeeOther || second.Code != http.StatusSeeOther || first.Header().Get("Location") != second.Header().Get("Location") {
+		t.Fatalf("codes %d %d, locations %q %q", first.Code, second.Code, first.Header().Get("Location"), second.Header().Get("Location"))
+	}
+	if n := len(purchaseEntries(t, d.Store)); n != 1 {
+		t.Fatalf("%d purchases", n)
+	}
+}
+
+func TestReviewOffersLinkToManualInstallation(t *testing.T) {
+	d := importDeps(t)
+	ctx := context.Background()
+	set, _ := d.Store.AddPart(ctx, store.Part{Name: "Vermiculite", Reference: "G/SET/9"})
+	price := int64(7000)
+	instID, _ := d.Store.Install(ctx, store.Installation{PartID: set, InstalledAt: time.Date(2025, 7, 10, 0, 0, 0, 0, time.UTC), PriceCents: &price}, true, "")
+	h := New(d)
+	body := uploadInvoice(t, h).Body.String()
+	if !strings.Contains(body, `name="link_0"`) || !strings.Contains(body, `value="`+itoa(instID)+`"`) {
+		t.Fatalf("no link choice for line 0: %s", body)
+	}
+	if strings.Contains(body, `name="link_1"`) {
+		t.Error("link offered for a new part")
+	}
+	v := reviewValues(t, body)
+	v.Set("link_0", itoa(instID))
+	if w := postForm(h, "/purchases", v); w.Code != http.StatusSeeOther {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	if n, _ := d.Store.Stock(ctx, set); n != 0 {
+		t.Fatalf("stock = %d", n)
+	}
+	if rep, _ := d.Store.Costs(ctx, time.UTC); rep.Total != 8160 {
+		t.Fatalf("costs = %d, want the invoice only", rep.Total)
 	}
 }

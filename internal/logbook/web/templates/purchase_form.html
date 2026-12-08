@@ -11,6 +11,7 @@
 {{ with .Warning }}<p class="notice notice-warn totals-warning" role="alert">{{ . }}</p>{{ end }}
 
 <form method="post" action="{{ .Action }}" enctype="multipart/form-data" class="purchase-form">
+  <input type="hidden" name="nonce" value="{{ .Nonce }}">
   <input type="hidden" name="source" value="{{ .Source }}">
   <input type="hidden" name="hold" value="{{ .Hold }}">
   <input type="hidden" name="hold_name" value="{{ .HoldName }}">

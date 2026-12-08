@@ -304,7 +304,7 @@ func handleEditEntry(w http.ResponseWriter, r *http.Request, d Deps, t *template
 		if inst.InstallEntryID != nil && *inst.InstallEntryID == id {
 			partID = inst.PartID
 			if inst.PriceCents != nil {
-				partPrice = formatCost(inst.PriceCents, d.Lang, d.Currency)
+				partPrice = formatDecimal(*inst.PriceCents, d.Lang)
 			}
 			break
 		}
@@ -492,6 +492,21 @@ func handleUpdateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 	if entry.Type == store.TypePurchase {
 		// An Achat's general form edits text only: no install, no tasks.
 		install, completedTaskIDs = nil, nil
+	}
+	if install != nil {
+		// The edit form pre-selects the part this entry already installed:
+		// saving again must not install (and draw from stock) a second time.
+		existing, err := d.Store.InstallationsForEntry(ctx, id)
+		if err != nil {
+			http.Error(w, "failed to get installations", http.StatusInternalServerError)
+			return
+		}
+		for _, in := range existing {
+			if in.PartID == install.PartID && in.InstallEntryID != nil && *in.InstallEntryID == id {
+				install = nil
+				break
+			}
+		}
 	}
 
 	// Update the entry
