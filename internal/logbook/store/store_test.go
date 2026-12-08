@@ -16,7 +16,7 @@ func TestOpenCreatesSchemaIdempotent(t *testing.T) {
 			t.Fatalf("open #%d: %v", i, err)
 		}
 		v, ok, err := s.GetKV(context.Background(), "schema_version")
-		if err != nil || !ok || v != "1" {
+		if err != nil || !ok || v != "2" {
 			t.Fatalf("schema_version = %q, %v, %v", v, ok, err)
 		}
 		if err := s.Close(); err != nil {

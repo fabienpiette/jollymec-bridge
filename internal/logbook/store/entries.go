@@ -40,13 +40,14 @@ const (
 	TypeAlarm        EntryType = "alarm"
 	TypeSummary      EntryType = "summary"
 	TypeNote         EntryType = "note"
+	TypePurchase     EntryType = "purchase"
 )
 
 // Valid reports whether t is a known entry type.
 func (t EntryType) Valid() bool {
 	switch t {
 	case TypeService, TypeCleaning, TypeRepair, TypeTechnician, TypeChimneySweep,
-		TypeRefill, TypeAlarm, TypeSummary, TypeNote:
+		TypeRefill, TypeAlarm, TypeSummary, TypeNote, TypePurchase:
 		return true
 	}
 	return false
@@ -231,8 +232,21 @@ func (s *Store) DeleteEntry(ctx context.Context, id int64) error {
 	if e.Source == "auto" {
 		return ErrAutoEntry
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE entry SET deleted_at = ? WHERE id = ?`, ts(time.Now()), id)
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if e.Type == TypePurchase {
+		// Removing the purchase frees its invoice number and its stock.
+		if err := deletePurchase(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE entry SET deleted_at = ? WHERE id = ?`, ts(time.Now()), id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SetHidden hides or shows an entry.

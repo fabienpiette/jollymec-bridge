@@ -123,6 +123,9 @@ type Installation struct {
 	PriceCents                     *int64
 	Supplier, RemovalReason, Notes string
 	InstallEntryID, RemovalEntryID *int64
+	// PurchaseLineID is set when the part came from stock; its price is then
+	// already counted by the purchase.
+	PurchaseLineID *int64
 }
 
 // Lifespan is how long an installation lasted (or has lasted so far).
@@ -147,7 +150,7 @@ func (in Installation) Lifespan(now time.Time, hoursNow float64) Lifespan {
 }
 
 const installCols = `id, part_id, installed_at, removed_at, installed_hours, removed_hours, price_cents, supplier,
-	removal_reason, notes, install_entry_id, removal_entry_id`
+	removal_reason, notes, install_entry_id, removal_entry_id, purchase_line_id`
 
 func nullID(v sql.NullInt64) *int64 {
 	if !v.Valid {
@@ -162,9 +165,9 @@ func scanInstallation(r rowScanner) (Installation, error) {
 	var installed string
 	var removed sql.NullString
 	var remHours sql.NullFloat64
-	var price, instEntry, remEntry sql.NullInt64
+	var price, instEntry, remEntry, line sql.NullInt64
 	if err := r.Scan(&in.ID, &in.PartID, &installed, &removed, &in.InstalledHours, &remHours, &price,
-		&in.Supplier, &in.RemovalReason, &in.Notes, &instEntry, &remEntry); err != nil {
+		&in.Supplier, &in.RemovalReason, &in.Notes, &instEntry, &remEntry, &line); err != nil {
 		return Installation{}, err
 	}
 	var err error
@@ -183,19 +186,42 @@ func scanInstallation(r rowScanner) (Installation, error) {
 		in.RemovedHours = &v
 	}
 	in.PriceCents, in.InstallEntryID, in.RemovalEntryID = nullID(price), nullID(instEntry), nullID(remEntry)
+	in.PurchaseLineID = nullID(line)
 	return in, nil
 }
 
 // Install adds in; when replaceCurrent, open installations of the same part
 // are closed at in.InstalledAt with the given reason. Tasks linked to the part
-// are marked done with the install entry when InstallEntryID is set. One
-// transaction.
+// are marked done with the install entry when InstallEntryID is set and the
+// installation is open. With PurchaseLineID set, the line must belong to the
+// part and have a unit left, or ErrNoStock. One transaction.
 func (s *Store) Install(ctx context.Context, in Installation, replaceCurrent bool, reason string) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
+	id, err := installTx(ctx, tx, in, replaceCurrent, reason)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+func installTx(ctx context.Context, tx *sql.Tx, in Installation, replaceCurrent bool, reason string) (int64, error) {
+	if in.PurchaseLineID != nil {
+		var left int
+		err := tx.QueryRowContext(ctx,
+			`SELECT l.quantity - (SELECT COUNT(*) FROM installation i WHERE i.purchase_line_id = l.id)
+			 FROM purchase_line l JOIN purchase p ON p.id = l.purchase_id JOIN entry e ON e.id = p.entry_id
+			 WHERE l.id = ? AND l.part_id = ? AND e.deleted_at IS NULL`, *in.PurchaseLineID, in.PartID).Scan(&left)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && left <= 0) {
+			return 0, ErrNoStock
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
 	if replaceCurrent {
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE installation SET removed_at = ?, removed_hours = ?, removal_reason = ?, removal_entry_id = ?
@@ -210,9 +236,9 @@ func (s *Store) Install(ctx context.Context, in Installation, replaceCurrent boo
 	}
 	res, err := tx.ExecContext(ctx,
 		`INSERT INTO installation (part_id, installed_at, removed_at, installed_hours, removed_hours, price_cents, supplier,
-		 removal_reason, notes, install_entry_id, removal_entry_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 removal_reason, notes, install_entry_id, removal_entry_id, purchase_line_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		in.PartID, ts(in.InstalledAt), removedAt, in.InstalledHours, nullFloat(in.RemovedHours), nullInt(in.PriceCents),
-		in.Supplier, in.RemovalReason, in.Notes, nullInt(in.InstallEntryID), nullInt(in.RemovalEntryID))
+		in.Supplier, in.RemovalReason, in.Notes, nullInt(in.InstallEntryID), nullInt(in.RemovalEntryID), nullInt(in.PurchaseLineID))
 	if err != nil {
 		return 0, err
 	}
@@ -220,7 +246,7 @@ func (s *Store) Install(ctx context.Context, in Installation, replaceCurrent boo
 	if err != nil {
 		return 0, err
 	}
-	if in.InstallEntryID != nil {
+	if in.InstallEntryID != nil && in.RemovedAt == nil {
 		taskIDs, err := taskIDsForPart(ctx, tx, in.PartID)
 		if err != nil {
 			return 0, err
@@ -231,7 +257,7 @@ func (s *Store) Install(ctx context.Context, in Installation, replaceCurrent boo
 			}
 		}
 	}
-	return id, tx.Commit()
+	return id, nil
 }
 
 func taskIDsForPart(ctx context.Context, x execer, partID int64) ([]int64, error) {
