@@ -1,0 +1,44 @@
+{{ define "purchase_line_row" }}
+<fieldset class="purchase-line{{ if .Error }} has-error{{ end }}">
+  <legend>{{ t "purchase.part" }} {{ add .Index 1 }}</legend>
+  <input type="hidden" name="unit_ht_{{ .Index }}" value="{{ .UnitHT }}">
+  <input type="hidden" name="rate_{{ .Index }}" value="{{ .Rate }}">
+  <div class="form-group purchase-line-part">
+    <label for="part_{{ .Index }}">{{ t "purchase.part" }}</label>
+    <select id="part_{{ .Index }}" name="part_{{ .Index }}">
+      <option value="new"{{ if eq .Part "new" }} selected{{ end }}>{{ t "purchase.new_part" }}</option>
+      {{ $sel := .Part }}{{ range .Parts }}<option value="{{ .ID }}"{{ if eq .ID $sel }} selected{{ end }}>{{ .Label }}</option>{{ end }}
+    </select>
+  </div>
+  <div class="form-group">
+    <label for="ref_{{ .Index }}">{{ t "purchase.ref" }}</label>
+    <input type="text" id="ref_{{ .Index }}" name="ref_{{ .Index }}" value="{{ .Ref }}">
+  </div>
+  <div class="form-group purchase-line-name">
+    <label for="name_{{ .Index }}">{{ t "purchase.name" }}</label>
+    <input type="text" id="name_{{ .Index }}" name="name_{{ .Index }}" value="{{ .Name }}">
+  </div>
+  <div class="form-group">
+    <label for="manufacturer_{{ .Index }}">{{ t "purchase.manufacturer" }}</label>
+    <input type="text" id="manufacturer_{{ .Index }}" name="manufacturer_{{ .Index }}" value="{{ .Manufacturer }}">
+  </div>
+  <div class="form-group purchase-line-qty">
+    <label for="qty_{{ .Index }}">{{ t "purchase.qty" }}</label>
+    <input type="number" min="1" step="1" id="qty_{{ .Index }}" name="qty_{{ .Index }}" value="{{ .Qty }}" inputmode="numeric">
+  </div>
+  <div class="form-group purchase-line-unit">
+    <label for="unit_{{ .Index }}">{{ t "purchase.unit" }}</label>
+    <input type="text" id="unit_{{ .Index }}" name="unit_{{ .Index }}" value="{{ .Unit }}" inputmode="decimal">
+  </div>
+  <div class="form-group">
+    <label for="installed_{{ .Index }}">{{ t "purchase.installed" }}</label>
+    <input type="date" id="installed_{{ .Index }}" name="installed_{{ .Index }}" value="{{ .Installed }}" aria-describedby="installed_hint_{{ .Index }}">
+    <span class="hint" id="installed_hint_{{ .Index }}">{{ t "purchase.installed_hint" }}</span>
+  </div>
+  {{ with .Error }}<p class="error">{{ . }}</p>{{ end }}
+</fieldset>
+{{ end }}
+
+{{ define "purchase_add_line" }}
+<p id="add-line"{{ if .OOB }} hx-swap-oob="true"{{ end }}><button type="button" class="btn btn-secondary" hx-get="{{ .URL }}?i={{ .Next }}" hx-target="#purchase-lines" hx-swap="beforeend">+ {{ t "purchase.add_line" }}</button></p>
+{{ end }}

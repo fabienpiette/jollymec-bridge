@@ -185,7 +185,16 @@ func main() {
 		}
 	}()
 
-	// --- Ticker (daily summary) ------------------------------------------
+	// --- Ticker (daily summary, abandoned invoice uploads) ----------------
+	sweepImports := func() {
+		if n, err := web.SweepImports(cfg.dataDir, 24*time.Hour); err != nil {
+			slog.Warn("sweep invoice uploads", "err", err)
+		} else if n > 0 {
+			slog.Info("removed abandoned invoice uploads", "count", n)
+		}
+	}
+	sweepImports()
+	lastSweep := time.Now()
 	tickTicker := time.NewTicker(1 * time.Minute)
 	defer tickTicker.Stop()
 	go func() {
@@ -196,6 +205,10 @@ func main() {
 			case <-tickTicker.C:
 				if err := ing.Tick(ctx, time.Now()); err != nil {
 					slog.Warn("tick failed", "err", err)
+				}
+				if time.Since(lastSweep) >= time.Hour {
+					sweepImports()
+					lastSweep = time.Now()
 				}
 			}
 		}

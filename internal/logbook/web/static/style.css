@@ -1136,3 +1136,68 @@ img {
     animation: none !important;
   }
 }
+
+/* ---------- Purchases (import review, manual entry) ---------- */
+
+.notice {
+  border-left: 4px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--paper);
+  padding: 0.75rem 1rem;
+  margin: 0 0 1.25rem;
+}
+
+.notice-warn {
+  border-left-color: var(--amber);
+  background: var(--amber-wash);
+}
+
+.notice-info {
+  border-left-color: var(--sage);
+  background: var(--sage-wash);
+}
+
+.hint {
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.purchase-header {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  column-gap: var(--space);
+}
+
+fieldset.purchase-line {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  column-gap: var(--space);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper);
+  padding: 0.75rem 1rem 0.25rem;
+  margin: 0 0 1rem;
+}
+
+.purchase-line legend {
+  font-weight: 650;
+  padding: 0 0.35rem;
+}
+
+.purchase-line-part,
+.purchase-line-name {
+  grid-column: 1 / -1;
+}
+
+.purchase-line > .error {
+  grid-column: 1 / -1;
+  margin: 0 0 0.75rem;
+}
+
+.purchase-line.has-error {
+  border-color: var(--ember);
+}
+
+.cost-shipping td:first-child {
+  font-style: italic;
+}

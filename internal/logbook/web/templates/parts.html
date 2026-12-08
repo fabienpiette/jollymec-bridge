@@ -1,7 +1,11 @@
 {{ define "content" }}
 <div class="page-header">
   <h2>{{ t "nav.parts" }}</h2>
-  <a href="{{ url .BasePath "parts/new" }}" class="btn btn-primary">+ {{ t "parts.new" }}</a>
+  <div class="actions">
+    <a href="{{ url .BasePath "purchases/import" }}" class="btn btn-secondary">{{ t "purchase.import" }}</a>
+    <a href="{{ url .BasePath "purchases/new" }}" class="btn btn-secondary">{{ t "purchase.new" }}</a>
+    <a href="{{ url .BasePath "parts/new" }}" class="btn btn-primary">+ {{ t "parts.new" }}</a>
+  </div>
 </div>
 
 {{ if .Parts }}

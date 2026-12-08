@@ -55,6 +55,9 @@ func newTemplater(lang stove.Language, currency string, loc *time.Location, base
 		"hours":     t.hours,
 		"add":       func(a, b int) int { return a + b },
 		"hasPrefix": strings.HasPrefix,
+		"addLine": func(base string, next int) addLineData {
+			return addLineData{URL: t.url(base, "purchases/line-row"), Next: next}
+		},
 		"contains": func(slice []int64, val int64) bool {
 			for _, v := range slice {
 				if v == val {
@@ -369,6 +372,8 @@ func sectionOf(path, basePath string) string {
 	switch first {
 	case "parts", "tasks", "costs", "settings":
 		return first
+	case "purchases":
+		return "parts"
 	}
 	return "journal"
 }

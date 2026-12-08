@@ -1,0 +1,78 @@
+{{ define "content" }}
+<div class="page-header">
+  <h2>{{ .PageTitle }}</h2>
+</div>
+
+{{ if .DuplicateID }}
+<p class="notice notice-info" role="alert">{{ t "purchase.duplicate" }} <a href="{{ url .BasePath "entries" }}/{{ .DuplicateID }}">{{ t "purchase.duplicate_link" }}</a></p>
+{{ end }}
+{{ with .Message }}<p class="notice notice-warn" role="alert">{{ . }}</p>{{ end }}
+{{ if .Review }}<p class="muted">{{ t "purchase.review_hint" }}</p>{{ end }}
+{{ with .Warning }}<p class="notice notice-warn totals-warning" role="alert">{{ . }}</p>{{ end }}
+
+<form method="post" action="{{ .Action }}" enctype="multipart/form-data" class="purchase-form">
+  <input type="hidden" name="source" value="{{ .Source }}">
+  <input type="hidden" name="hold" value="{{ .Hold }}">
+  <input type="hidden" name="hold_name" value="{{ .HoldName }}">
+  {{ if .HoldName }}<p class="muted">{{ t "purchase.attached" .HoldName }}</p>{{ end }}
+
+  <div class="purchase-header">
+    <div class="form-group">
+      <label for="supplier">{{ t "purchase.supplier" }}</label>
+      <input type="text" id="supplier" name="supplier" value="{{ .Supplier }}">
+    </div>
+    <div class="form-group">
+      <label for="number">{{ t "purchase.number" }}</label>
+      <input type="text" id="number" name="number" value="{{ .Number }}">
+    </div>
+    <div class="form-group">
+      <label for="date">{{ t "purchase.date" }}</label>
+      <input type="date" id="date" name="date" value="{{ .Date }}" required>
+      {{ with .Errors.date }}<span class="error">{{ . }}</span>{{ end }}
+    </div>
+    <div class="form-group">
+      <label for="order_ref">{{ t "purchase.order_ref" }}</label>
+      <input type="text" id="order_ref" name="order_ref" value="{{ .OrderRef }}">
+    </div>
+  </div>
+
+  <h3>{{ t "purchase.lines" }}</h3>
+  {{ with .Errors.lines }}<p class="error" role="alert">{{ . }}</p>{{ end }}
+  <div id="purchase-lines">
+    {{ range .Lines }}{{ template "purchase_line_row" . }}{{ end }}
+  </div>
+  {{ if not .Review }}
+  {{ template "purchase_add_line" (addLine .BasePath (len .Lines)) }}
+  {{ end }}
+
+  <div class="purchase-header">
+    <div class="form-group">
+      <label for="shipping">{{ t "purchase.shipping" }}</label>
+      <input type="text" id="shipping" name="shipping" value="{{ .Shipping }}" inputmode="decimal">
+      {{ with .Errors.shipping }}<span class="error">{{ . }}</span>{{ end }}
+    </div>
+    <div class="form-group">
+      <label for="total">{{ t "purchase.total" }}</label>
+      <input type="text" id="total" name="total" value="{{ .Total }}" inputmode="decimal" aria-describedby="total_hint">
+      <span class="hint" id="total_hint">{{ t "purchase.total_hint" }}</span>
+      {{ with .Errors.total }}<span class="error">{{ . }}</span>{{ end }}
+    </div>
+  </div>
+
+  <div class="form-group">
+    <label for="notes">{{ t "entry.notes" }}</label>
+    <textarea id="notes" name="notes">{{ .Notes }}</textarea>
+  </div>
+  {{ if .CanUpload }}
+  <div class="form-group">
+    <label for="file">{{ t "purchase.attach" }}</label>
+    <input type="file" id="file" name="file" accept="application/pdf,image/*">
+  </div>
+  {{ end }}
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary" hx-disabled-elt="this">{{ t "purchase.confirm" }}</button>
+    <a href="{{ url .BasePath "parts" }}" class="btn btn-secondary">{{ t "cancel" }}</a>
+  </div>
+</form>
+{{ end }}
