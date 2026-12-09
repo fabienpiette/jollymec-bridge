@@ -511,6 +511,12 @@ legend,
   font-size: 0.75rem;
   font-weight: 600;
   margin-top: 0.15rem;
+  line-height: 1;
+}
+
+.stamp-year {
+  font-size: 0.65rem;
+  line-height: 1.1;
 }
 
 .entry-alarm .stamp {

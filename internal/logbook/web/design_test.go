@@ -78,14 +78,21 @@ func TestFrenchJournalIsTranslated(t *testing.T) {
 	}
 }
 
-func TestStampMonthAddsTheYearForPastYears(t *testing.T) {
+func TestStampShowsPastYearOnItsOwnLine(t *testing.T) {
 	tp := &templater{lang: stove.French, loc: time.UTC}
 	last := time.Date(time.Now().Year()-1, time.February, 3, 12, 0, 0, 0, time.UTC)
-	if got, want := tp.month(last), "févr. "+last.Format("2006"); got != want {
-		t.Errorf("month(%v) = %q, want %q", last, got, want)
+	if got := tp.month(last); got != "févr." {
+		t.Errorf("month(%v) = %q, want the month alone", last, got)
+	}
+	if got := tp.year(last); got != last.Format("2006") {
+		t.Errorf("year(%v) = %q", last, got)
+	}
+	now := time.Date(time.Now().Year(), time.March, 1, 0, 0, 0, 0, time.UTC)
+	if got := tp.year(now); got != "" {
+		t.Errorf("year of this year = %q, want empty", got)
 	}
 	tp.lang = stove.English
-	if got := tp.month(time.Date(time.Now().Year(), time.March, 1, 0, 0, 0, 0, time.UTC)); got != "Mar" {
+	if got := tp.month(now); got != "Mar" {
 		t.Errorf("English month = %q, want Mar", got)
 	}
 }
