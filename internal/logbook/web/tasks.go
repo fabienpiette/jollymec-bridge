@@ -67,6 +67,7 @@ type taskPageData struct {
 	Task    taskRow
 	History []entryDisplay
 	Stock   string // for a task linked to a part
+	Prefill *servicePrefill
 }
 
 type taskFormFields struct {
@@ -270,12 +271,18 @@ func handleCreateTask(w http.ResponseWriter, r *http.Request, d Deps, t *templat
 
 // handleViewTask renders one task (GET /tasks/{id}).
 func handleViewTask(w http.ResponseWriter, r *http.Request, d Deps, t *templater) {
-	ctx := r.Context()
 	id, err := parseID("id", r)
 	if err != nil {
 		http.Error(w, "invalid task id", http.StatusBadRequest)
 		return
 	}
+	renderTaskPage(w, r, d, t, id, http.StatusOK, nil)
+}
+
+// renderTaskPage renders a task with its history; prefill, when set, fills
+// the "Mark done" form from an uploaded invoice.
+func renderTaskPage(w http.ResponseWriter, r *http.Request, d Deps, t *templater, id int64, status int, prefill *servicePrefill) {
+	ctx := r.Context()
 	task, err := d.Store.Task(ctx, id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -304,6 +311,7 @@ func handleViewTask(w http.ResponseWriter, r *http.Request, d Deps, t *templater
 		templateData: newTemplateData(r, d),
 		Task:         taskToRow(task, st, ok, d),
 		History:      historyDisplay,
+		Prefill:      prefill,
 	}
 	if task.PartID != nil {
 		n, err := d.Store.Stock(ctx, *task.PartID)
@@ -314,7 +322,7 @@ func handleViewTask(w http.ResponseWriter, r *http.Request, d Deps, t *templater
 		data.Stock = stockText(d.Lang, n)
 	}
 	data.PageTitle = task.Name
-	if err := t.renderPage(w, "task.html", data); err != nil {
+	if err := t.renderPageStatus(w, status, "task.html", data); err != nil {
 		renderFailure(w, err)
 	}
 }
@@ -436,7 +444,22 @@ func handleTaskDone(w http.ResponseWriter, r *http.Request, d Deps, t *templater
 	if hours != nil {
 		entry.BurnHoursAt = hours
 	}
-	if _, err := d.Store.MarkDone(ctx, id, entry, hours); err != nil {
+	// An invoice uploaded with the form waits in the holding area; once it
+	// is gone (already saved, or swept) the form cannot be saved again.
+	hold, heldToken := holdingFor(d.Store.Dir()), strings.TrimSpace(values["hold"])
+	if heldToken != "" {
+		f, err := hold.Open(heldToken)
+		if err != nil {
+			http.Error(w, i18n.T(d.Lang, "service.expired"), http.StatusGone)
+			return
+		}
+		f.Close()
+	}
+	entryID, err := d.Store.MarkDone(ctx, id, entry, hours)
+	if err == nil && heldToken != "" {
+		attachHeld(ctx, d, hold, heldToken, cleanFileName(values["hold_name"]), "", entryID)
+	}
+	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			http.Error(w, "task not found", http.StatusNotFound)
 			return

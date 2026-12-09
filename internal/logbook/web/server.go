@@ -214,6 +214,8 @@ func New(d Deps) http.Handler {
 	mux.Handle("GET /tasks/{id}/edit", withDeps(d, t, handleEditTask))
 	mux.Handle("POST /tasks/{id}", withDeps(d, t, handleUpdateTask))
 	mux.Handle("POST /tasks/{id}/done", withDeps(d, t, handleTaskDone))
+	mux.Handle("POST /tasks/{id}/invoice", withDeps(d, t, handleServiceInvoice))
+	mux.Handle("POST /tasks/{id}/invoice/attach", withDeps(d, t, handleServiceInvoiceAttach))
 	mux.Handle("POST /tasks/{id}/delete", withDeps(d, t, handleDeleteTask))
 
 	// GET /costs - Cost report
