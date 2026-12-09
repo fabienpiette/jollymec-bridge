@@ -1236,3 +1236,21 @@ fieldset.purchase-line {
     display: none;
   }
 }
+
+.service-import {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.service-import label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.service-match p {
+  margin: 0 0 0.75rem;
+}

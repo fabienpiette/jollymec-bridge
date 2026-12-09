@@ -16,14 +16,44 @@
   {{ if .Task.Notes }}<p class="task-notes">{{ .Task.Notes }}</p>{{ end }}
   {{ with .Stock }}<p class="part-stock">{{ . }}</p>{{ end }}
 
+  {{ $p := .Prefill }}
+  {{ with $p }}
+  {{ with .Error }}<p class="notice notice-warn" role="alert">{{ . }}</p>{{ end }}
+  {{ with .Message }}<p class="notice notice-info">{{ . }}</p>{{ end }}
+  {{ if .MatchID }}
+  <form method="post" action="{{ url $.BasePath "tasks" }}/{{ $.Task.ID }}/invoice/attach" class="notice notice-info service-match">
+    <input type="hidden" name="hold" value="{{ .Hold }}">
+    <input type="hidden" name="hold_name" value="{{ .HoldName }}">
+    <input type="hidden" name="entry_id" value="{{ .MatchID }}">
+    <input type="hidden" name="cost" value="{{ .Cost }}">
+    <p>{{ t "service.match" .MatchDate }}{{ if not .MatchHasCost }} {{ t "service.match_cost" .Cost }}{{ end }}</p>
+    <button type="submit" class="btn btn-primary">{{ t "service.attach" .MatchDate }}</button>
+  </form>
+  <p class="hint">{{ t "service.or_new" }}</p>
+  {{ end }}
+  {{ end }}
+
   <form method="post" action="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/done"
         hx-post="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/done" class="task-done-form">
-    <label>{{ t "tasks.done_on" }}<input type="date" name="done_on" value="{{ $.Today }}" max="{{ $.Today }}"></label>
-    <label>{{ t "entry.notes" }}<input type="text" name="note"></label>
-    <label>{{ t "entry.cost" }}<input type="text" name="cost" inputmode="decimal"></label>
+    {{ if and $p $p.Hold }}
+    <input type="hidden" name="hold" value="{{ $p.Hold }}">
+    <input type="hidden" name="hold_name" value="{{ $p.HoldName }}">
+    {{ end }}
+    <label>{{ t "tasks.done_on" }}<input type="date" name="done_on" value="{{ if and $p $p.DoneOn }}{{ $p.DoneOn }}{{ else }}{{ $.Today }}{{ end }}" max="{{ $.Today }}"></label>
+    <label>{{ t "entry.notes" }}<input type="text" name="note" value="{{ with $p }}{{ .Note }}{{ end }}"></label>
+    <label>{{ t "entry.cost" }}<input type="text" name="cost" inputmode="decimal" value="{{ with $p }}{{ .Cost }}{{ end }}"></label>
     <button type="submit" class="btn btn-primary" hx-disabled-elt="this">{{ t "tasks.mark_done" }}</button>
   </form>
+  {{ if and $p $p.Hold }}
+  <p class="hint">{{ t "service.held" (or $p.HoldName "facture.pdf") }}</p>
+  {{ else }}
   <p class="hint">{{ t "tasks.done_on_hint" }}</p>
+  <form method="post" action="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/invoice" enctype="multipart/form-data" class="service-import">
+    <label>{{ t "service.import" }}<input type="file" name="file" accept="application/pdf,.pdf" required></label>
+    <button type="submit" class="btn btn-secondary">{{ t "service.read_button" }}</button>
+  </form>
+  <p class="hint">{{ t "service.import_hint" }}</p>
+  {{ end }}
 </div>
 
 <section class="task-history">

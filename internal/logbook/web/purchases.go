@@ -181,20 +181,25 @@ func handleImportUpload(w http.ResponseWriter, r *http.Request, d Deps, t *templ
 }
 
 func readHeld(d Deps, hold holding, token string) (invoice.Invoice, error) {
-	f, err := hold.Open(token)
-	if err != nil {
-		return invoice.Invoice{}, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return invoice.Invoice{}, err
-	}
-	toks, err := d.extractInvoice(f, info.Size())
+	toks, err := heldTokens(d, hold, token)
 	if err != nil {
 		return invoice.Invoice{}, err
 	}
 	return invoice.ParseCentrale(toks)
+}
+
+// heldTokens extracts the text tokens of a held PDF.
+func heldTokens(d Deps, hold holding, token string) ([]string, error) {
+	f, err := hold.Open(token)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	return d.extractInvoice(f, info.Size())
 }
 
 func totalsWarning(d Deps, recorded, total int64) string {
