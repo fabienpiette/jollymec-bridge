@@ -52,6 +52,7 @@ func newTemplater(lang stove.Language, currency string, loc *time.Location, base
 		"date":      t.date,
 		"day":       t.day,
 		"month":     t.month,
+		"year":      t.year,
 		"hours":     t.hours,
 		"add":       func(a, b int) int { return a + b },
 		"hasPrefix": strings.HasPrefix,
@@ -180,10 +181,21 @@ func (t *templater) month(tm time.Time) string {
 	if t.lang == stove.French {
 		m = monthsFR[lt.Month()-1]
 	}
-	if lt.Year() != time.Now().In(loc).Year() {
-		m += " " + lt.Format("2006")
-	}
 	return m
+}
+
+// year returns tm's year when it is not the current one, for the date stamp's
+// third line; "" otherwise.
+func (t *templater) year(tm time.Time) string {
+	loc := t.loc
+	if loc == nil {
+		loc = time.Local
+	}
+	lt := tm.In(loc)
+	if lt.Year() == time.Now().In(loc).Year() {
+		return ""
+	}
+	return lt.Format("2006")
 }
 
 // hours formats hours as a float with one decimal.
@@ -362,6 +374,9 @@ type templateData struct {
 	// Section is the navigation entry the page belongs to (journal, parts,
 	// tasks, costs or settings), used to mark it as the current page.
 	Section string
+	// Today is the local date (YYYY-MM-DD), the default and upper bound of
+	// date fields.
+	Today string
 }
 
 // sectionOf maps a request path to its navigation section.
@@ -390,6 +405,7 @@ func newTemplateData(r *http.Request, d Deps) templateData {
 		PageTitle: i18n.T(d.Lang, "app.name"),
 		Section:   sectionOf(r.URL.Path, d.BasePath),
 		CSRFToken: "", // Will be implemented if needed
+		Today:     time.Now().In(d.Loc).Format("2006-01-02"),
 	}
 }
 

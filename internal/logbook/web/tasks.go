@@ -408,9 +408,24 @@ func handleTaskDone(w http.ResponseWriter, r *http.Request, d Deps, t *templater
 		http.Error(w, "invalid cost", http.StatusBadRequest)
 		return
 	}
+	// "done_on" backdates the completion, to fill in past ones. A past day
+	// has no known counter reading, is dated at noon, and never touches the
+	// stove.
+	at, past := time.Now().In(d.Loc), false
+	if s := strings.TrimSpace(values["done_on"]); s != "" && s != at.Format("2006-01-02") {
+		day, err := time.ParseInLocation("2006-01-02", s, d.Loc)
+		if err != nil || day.After(at) {
+			http.Error(w, "invalid date", http.StatusBadRequest)
+			return
+		}
+		at, past = day.Add(12*time.Hour), true
+	}
 	hours := currentHours(d)
+	if past {
+		hours = nil
+	}
 	entry := store.Entry{
-		At:        time.Now().In(d.Loc),
+		At:        at,
 		Type:      doneEntryType(task),
 		Title:     task.Name,
 		Notes:     values["note"],
@@ -429,12 +444,16 @@ func handleTaskDone(w http.ResponseWriter, r *http.Request, d Deps, t *templater
 		http.Error(w, "failed to mark task done", http.StatusInternalServerError)
 		return
 	}
-	if task.BuiltinKey == "ordinary_service" && d.PublishServiceDone != nil {
+	if task.BuiltinKey == "ordinary_service" && d.PublishServiceDone != nil && !past {
 		if err := d.PublishServiceDone(); err != nil {
 			slog.Warn("failed to publish service done", "err", err)
 		}
 	}
 	target := joinBase(d.BasePath, "tasks")
+	if past {
+		// Back to the task, where its history shows and more can be added.
+		target = joinBase(d.BasePath, "tasks", strconv.FormatInt(id, 10))
+	}
 	if r.Header.Get("HX-Request") == "true" {
 		w.Header().Set("HX-Redirect", target)
 		w.WriteHeader(http.StatusOK)

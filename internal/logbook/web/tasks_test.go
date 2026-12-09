@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fabienpiette/jollymec-bridge/internal/logbook/store"
 )
@@ -263,5 +264,92 @@ func TestTaskDelete(t *testing.T) {
 	}
 	if _, err := d.Store.Task(context.Background(), task.ID); err != store.ErrNotFound {
 		t.Fatalf("task still present: %v", err)
+	}
+}
+
+func TestTaskDonePastDatesFillHistory(t *testing.T) {
+	d := testDeps(t)
+	ctx := context.Background()
+	task := addDaysTask(t, d, "Entretien annuel", 365)
+	path := "/tasks/" + strconv.FormatInt(task.ID, 10) + "/done"
+	h := New(d)
+
+	for _, day := range []string{"2025-11-20", "2024-11-15"} {
+		w := postForm(h, path, url.Values{"done_on": {day}, "note": {"technicien"}, "cost": {"150"}})
+		if w.Code != http.StatusSeeOther {
+			t.Fatalf("POST %s = %d (%s)", day, w.Code, w.Body.String())
+		}
+		if loc := w.Header().Get("Location"); loc != "/tasks/"+strconv.FormatInt(task.ID, 10) {
+			t.Errorf("past date redirects to %q, want the task page", loc)
+		}
+	}
+	history, _ := d.Store.TaskHistory(ctx, task.ID)
+	if len(history) != 2 {
+		t.Fatalf("history = %d, want 2", len(history))
+	}
+	if got := history[0].At.In(d.Loc).Format("2006-01-02"); got != "2025-11-20" {
+		t.Errorf("newest entry on %s", got)
+	}
+	if history[0].BurnHoursAt != nil {
+		t.Errorf("past entry got today's counter: %v", *history[0].BurnHoursAt)
+	}
+	updated, _ := d.Store.Task(ctx, task.ID)
+	if updated.LastDoneAt == nil || updated.LastDoneAt.In(d.Loc).Format("2006-01-02") != "2025-11-20" {
+		t.Errorf("last done = %v, want 2025-11-20", updated.LastDoneAt)
+	}
+	if updated.LastDoneHours != nil {
+		t.Errorf("last done hours = %v, want unknown for a past date", *updated.LastDoneHours)
+	}
+
+	// Done today, then an old one: last done stays today.
+	if w := postForm(h, path, url.Values{}); w.Code != http.StatusSeeOther {
+		t.Fatalf("POST today = %d", w.Code)
+	}
+	postForm(h, path, url.Values{"done_on": {"2023-11-10"}})
+	updated, _ = d.Store.Task(ctx, task.ID)
+	if updated.LastDoneHours == nil || *updated.LastDoneHours != 100 {
+		t.Errorf("an old completion moved last done back: %+v", updated)
+	}
+}
+
+func TestTaskDoneRejectsFutureDate(t *testing.T) {
+	d := testDeps(t)
+	task := addDaysTask(t, d, "Entretien annuel", 365)
+	tomorrow := time.Now().In(d.Loc).AddDate(0, 0, 1).Format("2006-01-02")
+	w := postForm(New(d), "/tasks/"+strconv.FormatInt(task.ID, 10)+"/done", url.Values{"done_on": {tomorrow}})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("future date = %d, want 400", w.Code)
+	}
+	if h, _ := d.Store.TaskHistory(context.Background(), task.ID); len(h) != 0 {
+		t.Errorf("future completion recorded: %+v", h)
+	}
+}
+
+func TestTaskDonePastServiceDoesNotResetStove(t *testing.T) {
+	d := testDeps(t)
+	published := false
+	d.PublishServiceDone = func() error { published = true; return nil }
+	hours := 100.0
+	id, _ := d.Store.AddTask(context.Background(), store.Task{Name: "Ordinary service", EveryHours: &hours,
+		BuiltinKey: "ordinary_service", WarnRatio: 0.1, Enabled: true})
+	w := postForm(New(d), "/tasks/"+strconv.FormatInt(id, 10)+"/done", url.Values{"done_on": {"2025-01-10"}})
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("POST = %d", w.Code)
+	}
+	if published {
+		t.Error("a past service reset the stove's service counter")
+	}
+}
+
+func TestTaskDoneFormsOfferDate(t *testing.T) {
+	d := testDeps(t)
+	task := addDaysTask(t, d, "Entretien annuel", 365)
+	today := time.Now().In(d.Loc).Format("2006-01-02")
+	h := New(d)
+	for _, p := range []string{"/tasks", "/tasks/" + strconv.FormatInt(task.ID, 10)} {
+		_, body := getBody(t, h, p)
+		if !strings.Contains(body, `type="date" name="done_on" value="`+today+`" max="`+today+`"`) {
+			t.Errorf("%s: no done_on date field defaulting to today", p)
+		}
 	}
 }

@@ -18,10 +18,12 @@
 
   <form method="post" action="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/done"
         hx-post="{{ url .BasePath "tasks" }}/{{ .Task.ID }}/done" class="task-done-form">
+    <label>{{ t "tasks.done_on" }}<input type="date" name="done_on" value="{{ $.Today }}" max="{{ $.Today }}"></label>
     <label>{{ t "entry.notes" }}<input type="text" name="note"></label>
     <label>{{ t "entry.cost" }}<input type="text" name="cost" inputmode="decimal"></label>
     <button type="submit" class="btn btn-primary" hx-disabled-elt="this">{{ t "tasks.mark_done" }}</button>
   </form>
+  <p class="hint">{{ t "tasks.done_on_hint" }}</p>
 </div>
 
 <section class="task-history">
@@ -31,6 +33,7 @@
     <time class="stamp" datetime="{{ .At.Format "2006-01-02T15:04:05Z07:00" }}" title="{{ date .At }}">
       <span class="stamp-day">{{ day .At }}</span>
       <span class="stamp-month">{{ month .At }}</span>
+      {{ with year .At }}<span class="stamp-year">{{ . }}</span>{{ end }}
     </time>
     <div class="entry-body">
       <a class="entry-title" href="{{ url $.BasePath "entries" }}/{{ .ID }}">{{ if .Title }}{{ .Title }}{{ else }}{{ .TypeLabel }}{{ end }}</a>

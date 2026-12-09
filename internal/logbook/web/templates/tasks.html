@@ -24,6 +24,7 @@
         <summary class="btn btn-small{{ if ne .State "ok" }} btn-primary{{ end }}">{{ t "tasks.mark_done" }}</summary>
         <form method="post" action="{{ url $.BasePath "tasks" }}/{{ .ID }}/done"
               hx-post="{{ url $.BasePath "tasks" }}/{{ .ID }}/done" class="task-done-form">
+          <label>{{ t "tasks.done_on" }}<input type="date" name="done_on" value="{{ $.Today }}" max="{{ $.Today }}"></label>
           <label>{{ t "entry.notes" }}<input type="text" name="note"></label>
           <label>{{ t "entry.cost" }}<input type="text" name="cost" inputmode="decimal"></label>
           <button type="submit" class="btn btn-primary" hx-disabled-elt="this">{{ t "tasks.confirm_done" }}</button>
