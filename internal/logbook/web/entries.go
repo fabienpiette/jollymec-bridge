@@ -161,6 +161,40 @@ func handleNewEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templater
 		Errors:      nil,
 	}
 
+	// ?from=<id> duplicates an entry: same type, title, notes, cost and
+	// completed tasks, dated now. Parts installed and attachments are not
+	// copied (an install would draw stock); nothing is saved until posted.
+	if from := r.URL.Query().Get("from"); from != "" {
+		srcID, err := strconv.ParseInt(from, 10, 64)
+		if err != nil {
+			http.Error(w, "invalid entry id", http.StatusBadRequest)
+			return
+		}
+		src, err := d.Store.Entry(ctx, srcID)
+		if errors.Is(err, store.ErrNotFound) {
+			http.Error(w, "entry not found", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			http.Error(w, "failed to get entry", http.StatusInternalServerError)
+			return
+		}
+		if !duplicable(src) {
+			http.Error(w, "this entry cannot be duplicated", http.StatusBadRequest)
+			return
+		}
+		taskIDs, err := d.Store.TaskIDsForEntry(ctx, srcID)
+		if err != nil {
+			http.Error(w, "failed to get task completions", http.StatusInternalServerError)
+			return
+		}
+		data.Entry.Type, data.Entry.Title, data.Entry.Notes = src.Type, src.Title, src.Notes
+		data.Entry.CompletedTaskIDs = taskIDs
+		if src.CostCents != nil {
+			data.Entry.Cost = formatDecimal(*src.CostCents, d.Lang)
+		}
+	}
+
 	if err := t.renderPage(w, "entry_form.html", data); err != nil {
 		renderFailure(w, err)
 	}
@@ -813,4 +847,10 @@ func handleHideEntry(w http.ResponseWriter, r *http.Request, d Deps, t *template
 
 	// Return empty 200 for HTMX
 	w.WriteHeader(http.StatusOK)
+}
+
+// duplicable reports whether an entry can be copied into a new one: entries
+// typed by hand, except purchases (they own stock and an invoice).
+func duplicable(e store.Entry) bool {
+	return e.Source != "auto" && e.Type != store.TypePurchase
 }

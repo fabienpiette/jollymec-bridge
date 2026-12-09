@@ -18,6 +18,7 @@
       <a href="{{ url $.BasePath "entries" }}/{{ .ID }}/edit" class="btn btn-secondary">{{ t "purchase.edit_text" }}</a>
       {{ else }}
       <a href="{{ url $.BasePath "entries" }}/{{ .ID }}/edit" class="btn btn-secondary">{{ t "entry.edit" }}</a>
+      {{ if ne .Source "auto" }}<a href="{{ url $.BasePath "entries/new" }}?from={{ .ID }}" class="btn btn-secondary">{{ t "entry.duplicate" }}</a>{{ end }}
       {{ end }}
     </div>
   </div>
