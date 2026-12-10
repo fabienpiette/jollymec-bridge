@@ -198,6 +198,14 @@ func New(d Deps) http.Handler {
 	mux.Handle("POST /parts/{id}/install", withDeps(d, t, handleInstallPart))
 
 	// Maintenance tasks
+	mux.Handle("GET /pellets", withDeps(d, t, handlePellets))
+	mux.Handle("GET /pellets/count", withDeps(d, t, handlePelletCountForm))
+	mux.Handle("POST /pellets/counts", withDeps(d, t, handleCreatePelletCount))
+	mux.Handle("POST /pellets/counts/{id}/delete", withDeps(d, t, handleDeletePelletCount))
+	mux.Handle("GET /pellets/purchases/new", withDeps(d, t, handleNewPelletPurchase))
+	mux.Handle("POST /pellets/purchases", withDeps(d, t, handleCreatePelletPurchase))
+	mux.Handle("GET /entries/{id}/pellets/edit", withDeps(d, t, handleEditPelletPurchase))
+	mux.Handle("POST /entries/{id}/pellets", withDeps(d, t, handleUpdatePelletPurchase))
 	mux.Handle("GET /purchases/import", withDeps(d, t, handleImportForm))
 	mux.Handle("POST /purchases/import", withDeps(d, t, handleImportUpload))
 	mux.Handle("POST /purchases", withDeps(d, t, handleCreatePurchase))

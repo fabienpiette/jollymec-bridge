@@ -15,6 +15,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="{{ url .BasePath }}">{{ t "app.name" }}</a>
+    <a class="topbar-settings" href="{{ url .BasePath "settings" }}"{{ if eq .Section "settings" }} aria-current="page"{{ end }}>{{ t "nav.settings" }}</a>
     {{ if .User }}<span class="user">{{ .User }}</span>{{ end }}
   </header>
 
@@ -22,6 +23,7 @@
     <a href="{{ url .BasePath }}" class="nav-item"{{ if eq .Section "journal" }} aria-current="page"{{ end }}>{{ t "nav.journal" }}</a>
     <a href="{{ url .BasePath "tasks" }}" class="nav-item"{{ if eq .Section "tasks" }} aria-current="page"{{ end }}>{{ t "nav.tasks" }}</a>
     <a href="{{ url .BasePath "parts" }}" class="nav-item"{{ if eq .Section "parts" }} aria-current="page"{{ end }}>{{ t "nav.parts" }}</a>
+    <a href="{{ url .BasePath "pellets" }}" class="nav-item"{{ if eq .Section "pellets" }} aria-current="page"{{ end }}>{{ t "nav.pellets" }}</a>
     <a href="{{ url .BasePath "costs" }}" class="nav-item"{{ if eq .Section "costs" }} aria-current="page"{{ end }}>{{ t "nav.costs" }}</a>
     <a href="{{ url .BasePath "settings" }}" class="nav-item"{{ if eq .Section "settings" }} aria-current="page"{{ end }}>{{ t "nav.settings" }}</a>
   </nav>

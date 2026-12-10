@@ -132,6 +132,9 @@ func main() {
 
 	// doCheckReminders performs the actual reminder check using evaluateAll
 	doCheckReminders := func() {
+		if err := checkPellets(ctx, s, notifier, time.Now(), time.Local); err != nil {
+			slog.Warn("pellet stock check failed", "err", err)
+		}
 		statuses, err := evaluateAll(ctx)
 		if err != nil {
 			slog.Warn("evaluateAll failed", "err", err)

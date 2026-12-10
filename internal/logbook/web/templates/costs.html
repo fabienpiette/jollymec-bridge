@@ -14,8 +14,15 @@
       <span>{{ t "costs.total" }}</span>
       <strong>{{ .Total }}</strong>
     </div>
+    {{ if .Pellets }}
+    <dl class="cost-split">
+      <div><dt>{{ t "costs.upkeep" }}</dt><dd>{{ .Upkeep }}</dd></div>
+      <div><dt><a href="{{ url .BasePath "pellets" }}">{{ t "nav.pellets" }}</a></dt><dd>{{ .Pellets }}</dd></div>
+    </dl>
+    {{ end }}
 
     {{ if .Bars }}
+    {{ if .Pellets }}<h3>{{ t "costs.upkeep" }}</h3>{{ end }}
     <svg class="cost-chart" viewBox="0 0 {{ .ChartWidth }} {{ .ChartHeight }}" role="img" aria-label="{{ .AriaLabel }}" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
       {{ range .Bars }}
       <rect class="cost-bar" x="{{ .X }}" y="{{ .Y }}" width="{{ .Width }}" height="{{ .Height }}" rx="3"></rect>
@@ -33,14 +40,24 @@
       <thead>
         <tr>
           <th>{{ t "costs.year" }}</th>
+          {{ if .Pellets }}
+          <th class="numeric">{{ t "costs.upkeep" }}</th>
+          <th class="numeric">{{ t "nav.pellets" }}</th>
+          {{ else }}
           <th class="numeric">{{ t "costs.amount" }}</th>
+          {{ end }}
         </tr>
       </thead>
       <tbody>
         {{ range .ByYear }}
         <tr>
           <td>{{ .Label }}</td>
+          {{ if $.Pellets }}
+          <td class="numeric">{{ .Upkeep }}</td>
+          <td class="numeric">{{ .Pellets }}</td>
+          {{ else }}
           <td class="numeric">{{ .Money }}</td>
+          {{ end }}
         </tr>
         {{ end }}
       </tbody>

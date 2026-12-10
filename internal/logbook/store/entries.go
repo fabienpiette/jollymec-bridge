@@ -41,17 +41,22 @@ const (
 	TypeSummary      EntryType = "summary"
 	TypeNote         EntryType = "note"
 	TypePurchase     EntryType = "purchase"
+	TypePellets      EntryType = "pellets"
 )
 
 // Valid reports whether t is a known entry type.
 func (t EntryType) Valid() bool {
 	switch t {
 	case TypeService, TypeCleaning, TypeRepair, TypeTechnician, TypeChimneySweep,
-		TypeRefill, TypeAlarm, TypeSummary, TypeNote, TypePurchase:
+		TypeRefill, TypeAlarm, TypeSummary, TypeNote, TypePurchase, TypePellets:
 		return true
 	}
 	return false
 }
+
+// Purchased reports whether entries of type t belong to a purchase record
+// (parts or pellets), which owns their type and cost.
+func (t EntryType) Purchased() bool { return t == TypePurchase || t == TypePellets }
 
 // Entry is one event on the timeline. By is "" when unknown.
 type Entry struct {
@@ -149,9 +154,9 @@ type execer interface {
 }
 
 // AddEntry inserts an entry and returns its id. Source defaults to "manual".
-// Purchase entries are created only by CreatePurchase.
+// Purchase entries are created only by CreatePurchase and CreatePelletPurchase.
 func (s *Store) AddEntry(ctx context.Context, e Entry) (int64, error) {
-	if e.Type == TypePurchase {
+	if e.Type.Purchased() {
 		return 0, errors.New("purchase entries are created with their purchase")
 	}
 	return addEntry(ctx, s.db, e)
@@ -205,10 +210,10 @@ func (s *Store) UpdateEntry(ctx context.Context, e Entry) error {
 		return err
 	}
 	switch {
-	case cur.Type == TypePurchase:
+	case cur.Type.Purchased():
 		// The purchase owns the type and the total paid.
-		e.Type, e.CostCents = TypePurchase, cur.CostCents
-	case e.Type == TypePurchase:
+		e.Type, e.CostCents = cur.Type, cur.CostCents
+	case e.Type.Purchased():
 		return errors.New("an entry cannot become a purchase")
 	}
 	if !e.Type.Valid() {
@@ -252,6 +257,11 @@ func (s *Store) DeleteEntry(ctx context.Context, id int64) error {
 	if e.Type == TypePurchase {
 		// Removing the purchase frees its invoice number and its stock.
 		if err := deletePurchase(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	if e.Type == TypePellets {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM pellet_purchase WHERE entry_id = ?`, id); err != nil {
 			return err
 		}
 	}

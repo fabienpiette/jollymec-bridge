@@ -295,7 +295,7 @@ docker run -d --name jollymec-logbook --restart unless-stopped \
 | `TZ` | UTC | time zone for display and daily bucketing |
 | `USER_HEADER` | `Remote-User` | header carrying the authenticated user name; empty disables it |
 | `MAX_UPLOAD_MB` | `20` | maximum size per uploaded file (1–200 MB) |
-| `GOTIFY_URL`, `GOTIFY_TOKEN` | – | optional Gotify server and application token for maintenance reminders (both set or both empty) |
+| `GOTIFY_URL`, `GOTIFY_TOKEN` | – | optional Gotify server and application token for maintenance reminders and the low pellet stock alert (both set or both empty) |
 | `BASE_PATH` | `/` | URL base path when served behind a reverse proxy under a prefix |
 
 The logbook reads the bridge's retained `jollymec/<id>/state` and

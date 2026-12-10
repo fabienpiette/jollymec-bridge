@@ -385,7 +385,7 @@ func sectionOf(path, basePath string) string {
 	rest = strings.TrimPrefix(rest, "/")
 	first, _, _ := strings.Cut(rest, "/")
 	switch first {
-	case "parts", "tasks", "costs", "settings":
+	case "parts", "tasks", "pellets", "costs", "settings":
 		return first
 	case "purchases":
 		return "parts"
@@ -528,6 +528,8 @@ type costsData struct {
 	ChartHeight int
 	AriaLabel   string
 	Shipping    string // formatted; empty when no purchase had shipping
+	// Set when pellets were bought: the chart then shows the upkeep only.
+	Upkeep, Pellets string
 }
 
 // settingsData holds data for the settings page.
@@ -587,6 +589,7 @@ func entryTypeLabel(t store.EntryType, lang stove.Language) string {
 		store.TypeSummary:      "type.summary",
 		store.TypeNote:         "type.note",
 		store.TypePurchase:     "type.purchase",
+		store.TypePellets:      "type.pellets",
 	}
 	if key, ok := keys[t]; ok {
 		return i18n.T(lang, key)
