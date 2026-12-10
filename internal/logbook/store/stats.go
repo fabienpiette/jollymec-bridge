@@ -65,6 +65,9 @@ type CostReport struct {
 	// ShippingCents is the purchases' shipping (VAT included). It is part of
 	// the purchase entries' cost, shown apart from the per-part lines.
 	ShippingCents int64
+	// PelletsCents is the pellet purchases' share of Total.
+	PelletsCents  int64
+	PelletsByYear []CostLine
 }
 
 // Costs sums entry costs (deleted entries excluded, hidden included) and the
@@ -76,6 +79,7 @@ func (s *Store) Costs(ctx context.Context, loc *time.Location) (CostReport, erro
 	}
 	var rep CostReport
 	years, types, parts := map[string]int64{}, map[string]int64{}, map[string]int64{}
+	pellets := map[string]int64{}
 	year := func(at string) (string, error) {
 		t, err := parseTS(at)
 		if err != nil {
@@ -103,6 +107,10 @@ func (s *Store) Costs(ctx context.Context, loc *time.Location) (CostReport, erro
 		}
 		years[y] += c
 		types[typ] += c
+		if EntryType(typ) == TypePellets {
+			pellets[y] += c
+			rep.PelletsCents += c
+		}
 		rep.Total += c
 	}
 	if err := rows.Close(); err != nil {
@@ -166,6 +174,7 @@ func (s *Store) Costs(ctx context.Context, loc *time.Location) (CostReport, erro
 		return rep, err
 	}
 
+	rep.PelletsByYear = lines(pellets)
 	rep.ByYear, rep.ByType, rep.ByPart = lines(years), lines(types), lines(parts)
 	return rep, nil
 }

@@ -16,6 +16,8 @@
       {{ if .Purchase }}
       {{ if not .Purchase.Locked }}<a href="{{ url $.BasePath "entries" }}/{{ .ID }}/purchase/edit" class="btn btn-secondary">{{ t "purchase.edit" }}</a>{{ end }}
       <a href="{{ url $.BasePath "entries" }}/{{ .ID }}/edit" class="btn btn-secondary">{{ t "purchase.edit_text" }}</a>
+      {{ else if .Pellets }}
+      <a href="{{ url $.BasePath "entries" }}/{{ .ID }}/pellets/edit" class="btn btn-secondary">{{ t "purchase.edit" }}</a>
       {{ else }}
       <a href="{{ url $.BasePath "entries" }}/{{ .ID }}/edit" class="btn btn-secondary">{{ t "entry.edit" }}</a>
       {{ if ne .Source "auto" }}<a href="{{ url $.BasePath "entries/new" }}?from={{ .ID }}" class="btn btn-secondary">{{ t "entry.duplicate" }}</a>{{ end }}
@@ -35,6 +37,16 @@
     {{ if .By }}<dt>{{ t "entry.who" }}</dt><dd>{{ .By }}</dd>{{ end }}
   </dl>
   {{ if eq (printf "%s" .Source) "auto" }}<p class="muted">{{ t "entry.auto" }}</p>{{ end }}
+
+  {{ with .Pellets }}
+  <dl class="entry-facts">
+    <dt>{{ t "pellets.quantity" }}</dt><dd>{{ .Bags }}, {{ .Weight }}</dd>
+    <dt>{{ t "pellets.price" }}</dt><dd>{{ .PerKg }}/kg, {{ .PerBag }}/{{ t "pellets.bag" }}</dd>
+    {{ with .Supplier }}<dt>{{ t "purchase.supplier" }}</dt><dd>{{ . }}</dd>{{ end }}
+    {{ with .Brand }}<dt>{{ t "pellets.brand" }}</dt><dd>{{ . }}</dd>{{ end }}
+    {{ with .Number }}<dt>{{ t "purchase.number" }}</dt><dd>{{ . }}</dd>{{ end }}
+  </dl>
+  {{ end }}
 
   {{ with .Purchase }}
   <section class="purchase-detail">

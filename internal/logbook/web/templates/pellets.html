@@ -1,0 +1,143 @@
+{{ define "fuel_chart" }}
+<svg class="fuel-chart" viewBox="0 0 {{ .Width }} {{ .Height }}" role="img" aria-label="{{ .Aria }}" xmlns="http://www.w3.org/2000/svg">
+  <line class="fuel-axis" x1="0" x2="{{ .Width }}" y1="{{ .BaseY }}" y2="{{ .BaseY }}"></line>
+  {{ $c := . }}{{ range .Bars }}
+  <g class="fuel-slot">
+    <title>{{ .Title }}</title>
+    <rect class="fuel-hit" x="{{ .SlotX }}" y="0" width="{{ .SlotW }}" height="{{ $c.BaseY }}"></rect>
+    <rect class="cost-bar" x="{{ .X }}" y="{{ .Y }}" width="{{ .W }}" height="{{ .H }}" rx="2"></rect>
+    {{ if .Value }}<text class="fuel-label" x="{{ .Mid }}" y="{{ .ValueY }}" text-anchor="middle">{{ .Value }}</text>{{ end }}
+    {{ if .Tick }}<text class="fuel-label" x="{{ .Mid }}" y="{{ .TickY }}" text-anchor="middle">{{ .Tick }}</text>{{ end }}
+  </g>
+  {{ end }}
+</svg>
+{{ end }}
+
+{{ define "content" }}
+<div class="page-header">
+  <h2>{{ t "nav.pellets" }}</h2>
+  <div class="actions">
+    <a href="{{ url .BasePath "pellets/purchases/new" }}" class="btn btn-secondary">{{ t "pellets.purchase_new" }}</a>
+    <a href="{{ url .BasePath "pellets/count" }}" class="btn btn-primary">{{ t "pellets.count" }}</a>
+  </div>
+</div>
+
+{{ with .Odd }}<p class="notice notice-warn" role="alert">{{ . }}</p>{{ end }}
+
+<dl class="fuel-figures">
+  <div>
+    <dt>{{ t "pellets.stock" }}</dt>
+    {{ if .Stock }}
+    <dd>≈ {{ .Stock }}</dd>
+    {{ with .StockDays }}<dd class="fuel-sub">{{ . }}</dd>{{ end }}
+    {{ else }}
+    <dd class="fuel-unknown">{{ t "pellets.stock_unknown" }}</dd>
+    {{ end }}
+  </div>
+  {{ if .Pace }}
+  <div>
+    <dt>{{ t "pellets.pace" }}</dt>
+    <dd>{{ .Pace }}</dd>
+    {{ with .PaceCost }}<dd class="fuel-sub">{{ . }}</dd>{{ end }}
+  </div>
+  {{ end }}
+</dl>
+{{ with .StockHint }}<p class="hint">{{ . }}</p>{{ end }}
+
+{{ if .Daily }}
+<section class="fuel-section">
+  <h3>{{ t "pellets.chart_days" }}</h3>
+  {{ template "fuel_chart" .Daily }}
+  <p class="hint">{{ .Correction }}{{ with .Pending }} {{ . }}{{ end }}</p>
+</section>
+{{ end }}
+{{ if .Monthly }}
+<section class="fuel-section">
+  <h3>{{ t "pellets.chart_months" }}</h3>
+  {{ template "fuel_chart" .Monthly }}
+  <table class="data-table fuel-table">
+    <thead>
+      <tr>
+        <th>{{ t "pellets.month" }}</th>
+        <th class="numeric">{{ t "pellets.burnt" }}</th>
+        <th class="numeric">{{ t "entry.cost" }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{ range .Months }}
+      <tr>
+        <td>{{ .Label }}</td>
+        <td class="numeric">{{ .Burnt }}</td>
+        <td class="numeric">{{ .Cost }}</td>
+      </tr>
+      {{ end }}
+    </tbody>
+  </table>
+</section>
+{{ end }}
+
+{{ if .Seasons }}
+<section class="fuel-section">
+  <h3>{{ t "pellets.seasons" }}</h3>
+  <table class="data-table fuel-table">
+    <thead>
+      <tr>
+        <th>{{ t "pellets.season" }}</th>
+        <th class="numeric">{{ t "pellets.burnt" }}</th>
+        <th class="numeric">{{ t "pellets.bought" }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{ range .Seasons }}
+      <tr>
+        <td>{{ .Label }}{{ with .Note }}<span class="fuel-note">{{ . }}</span>{{ end }}</td>
+        <td class="numeric">{{ .Burnt }}{{ with .Cost }}<span class="fuel-note">{{ . }}</span>{{ end }}</td>
+        <td class="numeric">{{ .Bought }}{{ with .BoughtCost }}<span class="fuel-note">{{ . }}</span>{{ end }}</td>
+      </tr>
+      {{ end }}
+    </tbody>
+  </table>
+  <p class="hint">{{ t "pellets.seasons_hint" }}</p>
+</section>
+{{ end }}
+
+{{ if .Purchases }}
+<section class="fuel-section">
+  <h3>{{ t "pellets.purchases" }}</h3>
+  <table class="data-table fuel-table">
+    <thead>
+      <tr>
+        <th>{{ t "pellets.date" }}</th>
+        <th class="numeric">{{ t "pellets.quantity" }}</th>
+        <th class="numeric">{{ t "pellets.price" }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{ range .Purchases }}
+      <tr>
+        <td><a href="{{ url $.BasePath "entries" }}/{{ .EntryID }}">{{ .Date }}</a>{{ with .Supplier }}<span class="fuel-note">{{ . }}</span>{{ end }}</td>
+        <td class="numeric">{{ .Bags }}</td>
+        <td class="numeric">{{ .Amount }}<span class="fuel-note">{{ .PerKg }}/kg</span></td>
+      </tr>
+      {{ end }}
+    </tbody>
+  </table>
+</section>
+{{ end }}
+
+{{ if .Counts }}
+<section class="fuel-section">
+  <h3>{{ t "pellets.counts" }}</h3>
+  <ul class="fuel-counts">
+    {{ range .Counts }}
+    <li>
+      <span>{{ .Date }}</span> <strong>{{ .Bags }}</strong>
+      <form method="post" action="{{ url $.BasePath "pellets/counts" }}/{{ .ID }}/delete" class="form-inline">
+        <button type="submit" class="btn btn-small" aria-label="{{ t "delete" }} {{ .Date }}">{{ t "delete" }}</button>
+      </form>
+    </li>
+    {{ end }}
+  </ul>
+</section>
+{{ end }}
+{{ end }}

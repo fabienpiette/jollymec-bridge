@@ -240,14 +240,25 @@ func handleViewEntry(w http.ResponseWriter, r *http.Request, d Deps, t *template
 			return
 		}
 	}
+	var pellets *pelletPurchaseView
+	if entry.Type == store.TypePellets {
+		p, err := d.Store.PelletPurchase(ctx, id)
+		if err != nil {
+			http.Error(w, "failed to get purchase", http.StatusInternalServerError)
+			return
+		}
+		pellets = d.pelletPurchaseView(p)
+	}
 	data := struct {
 		templateData
 		entryDisplay
 		Purchase *purchaseView
+		Pellets  *pelletPurchaseView
 	}{
 		templateData: newTemplateData(r, d),
 		entryDisplay: ed,
 		Purchase:     pv,
+		Pellets:      pellets,
 	}
 	data.PageTitle = ed.Title
 
@@ -286,6 +297,11 @@ func handleEditEntry(w http.ResponseWriter, r *http.Request, d Deps, t *template
 	// Auto entries can only have notes, cost, and hidden changed
 	if entry.Source == "auto" {
 		http.Error(w, "automatic entries cannot be edited", http.StatusBadRequest)
+		return
+	}
+
+	if entry.Type == store.TypePellets {
+		http.Redirect(w, r, joinBase(d.BasePath, "entries", strconv.FormatInt(id, 10), "pellets", "edit"), http.StatusSeeOther)
 		return
 	}
 
@@ -523,7 +539,7 @@ func handleUpdateEntry(w http.ResponseWriter, r *http.Request, d Deps, t *templa
 
 	// Parse completed tasks
 	completedTaskIDs := taskIDsFromForm(formValues)
-	if entry.Type == store.TypePurchase {
+	if entry.Type.Purchased() {
 		// An Achat's general form edits text only: no install, no tasks.
 		install, completedTaskIDs = nil, nil
 	}
@@ -852,5 +868,5 @@ func handleHideEntry(w http.ResponseWriter, r *http.Request, d Deps, t *template
 // duplicable reports whether an entry can be copied into a new one: entries
 // typed by hand, except purchases (they own stock and an invoice).
 func duplicable(e store.Entry) bool {
-	return e.Source != "auto" && e.Type != store.TypePurchase
+	return e.Source != "auto" && !e.Type.Purchased()
 }

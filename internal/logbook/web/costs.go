@@ -16,6 +16,8 @@ type costLineDisplay struct {
 	Label string
 	Cents int64
 	Money string
+	// Upkeep and Pellets split Money, when pellets were bought.
+	Upkeep, Pellets string
 }
 
 // costBar is one server-rendered SVG bar.
@@ -47,12 +49,28 @@ func handleCosts(w http.ResponseWriter, r *http.Request, d Deps, t *templater) {
 		data.Shipping = formatCost(&rep.ShippingCents, d.Lang, d.Currency)
 	}
 
+	pellets := map[string]int64{}
+	for _, line := range rep.PelletsByYear {
+		pellets[line.Key] = line.Cents
+	}
+	upkeep := rep.Total - rep.PelletsCents
+	if rep.PelletsCents > 0 {
+		data.Upkeep = formatCost(&upkeep, d.Lang, d.Currency)
+		data.Pellets = formatCost(&rep.PelletsCents, d.Lang, d.Currency)
+	}
+
 	if !data.Empty {
+		var upkeepByYear []store.CostLine
 		for _, line := range rep.ByYear {
+			p := pellets[line.Key]
+			u := line.Cents - p
+			upkeepByYear = append(upkeepByYear, store.CostLine{Key: line.Key, Cents: u})
 			data.ByYear = append(data.ByYear, costLineDisplay{
-				Label: line.Key,
-				Cents: line.Cents,
-				Money: formatCost(&line.Cents, d.Lang, d.Currency),
+				Label:   line.Key,
+				Cents:   line.Cents,
+				Money:   formatCost(&line.Cents, d.Lang, d.Currency),
+				Upkeep:  formatCost(&u, d.Lang, d.Currency),
+				Pellets: formatCost(&p, d.Lang, d.Currency),
 			})
 		}
 		for _, line := range rep.ByType {
@@ -69,8 +87,10 @@ func handleCosts(w http.ResponseWriter, r *http.Request, d Deps, t *templater) {
 				Money: formatCost(&line.Cents, d.Lang, d.Currency),
 			})
 		}
-		data.Bars, data.ChartWidth, data.ChartHeight = costChart(rep.ByYear, d.Lang, d.Currency)
-		data.AriaLabel = costAriaLabel(rep, d.Lang, d.Currency)
+		if upkeep > 0 {
+			data.Bars, data.ChartWidth, data.ChartHeight = costChart(upkeepByYear, d.Lang, d.Currency)
+			data.AriaLabel = costAriaLabel(upkeep, upkeepByYear, d.Lang, d.Currency)
+		}
 	}
 
 	if err := t.renderPage(w, "costs.html", data); err != nil {
@@ -136,9 +156,9 @@ func costChart(lines []store.CostLine, lang stove.Language, currency string) ([]
 }
 
 // costAriaLabel gives the SVG chart an accessible summary of the totals.
-func costAriaLabel(rep store.CostReport, lang stove.Language, currency string) string {
-	parts := []string{i18n.T(lang, "costs.aria", formatCost(&rep.Total, lang, currency))}
-	for _, line := range rep.ByYear {
+func costAriaLabel(total int64, byYear []store.CostLine, lang stove.Language, currency string) string {
+	parts := []string{i18n.T(lang, "costs.aria", formatCost(&total, lang, currency))}
+	for _, line := range byYear {
 		parts = append(parts, fmt.Sprintf("%s: %s", line.Key, formatCost(&line.Cents, lang, currency)))
 	}
 	return strings.Join(parts, " · ")

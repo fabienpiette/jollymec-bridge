@@ -107,6 +107,11 @@ body > * {
   font-size: var(--step--1);
 }
 
+/* The phone bar has no room for Settings: it moves to the top. */
+.topbar-settings {
+  display: none;
+}
+
 .nav {
   grid-row: 1;
   align-self: center;
@@ -153,6 +158,24 @@ main {
     padding: 0.25rem 0.25rem calc(0.25rem + env(safe-area-inset-bottom));
     background: var(--paper);
     border-top: 1px solid var(--rule);
+  }
+
+  .nav-item[href$="/settings"] {
+    display: none;
+  }
+
+  .topbar-settings {
+    display: inline-block;
+    order: 1;
+    margin-left: auto;
+    padding: 0.4rem 0;
+    color: var(--ink-soft);
+    font-size: var(--step--1);
+    font-weight: 500;
+  }
+
+  .topbar-settings[aria-current="page"] {
+    color: var(--ink);
   }
 
   .nav-item {
@@ -1089,6 +1112,106 @@ dd {
   fill: var(--ink-soft);
   font-family: var(--font);
   font-size: 12px;
+}
+
+.cost-split,
+.fuel-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 2.5rem;
+  margin: 0 0 1rem;
+}
+
+.cost-split dt,
+.fuel-figures dt {
+  color: var(--ink-soft);
+}
+
+.cost-split dd,
+.fuel-figures dd {
+  margin: 0;
+  font-weight: 650;
+}
+
+/* ---------- Pellets ---------- */
+
+.fuel-figures dd:not(.fuel-sub):not(.fuel-unknown) {
+  font-size: var(--step-3);
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.fuel-figures .fuel-sub,
+.fuel-figures .fuel-unknown {
+  font-weight: 500;
+}
+
+.fuel-section {
+  margin-top: 2rem;
+  max-width: 44rem;
+}
+
+.fuel-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.fuel-axis {
+  stroke: var(--rule-strong);
+  stroke-width: 1;
+}
+
+.fuel-label {
+  fill: var(--ink-soft);
+  font-family: var(--font);
+  font-size: 10px;
+}
+
+.fuel-hit {
+  fill: transparent;
+}
+
+.fuel-slot:hover .fuel-hit {
+  fill: var(--rule);
+}
+
+.fuel-note {
+  display: block;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+  font-weight: 400;
+}
+
+.fuel-table td {
+  vertical-align: top;
+}
+
+.fuel-table .numeric {
+  white-space: nowrap;
+  padding-left: 0.75rem;
+}
+
+.fuel-section .hint {
+  margin-top: 0.75rem;
+}
+
+.fuel-counts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.fuel-counts li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.fuel-counts strong {
+  margin-left: auto;
 }
 
 .cost-table-section h3 {

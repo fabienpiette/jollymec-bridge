@@ -1,0 +1,28 @@
+{{ define "content" }}
+<div class="page-header">
+  <h2>{{ .PageTitle }}</h2>
+</div>
+<p class="hint">{{ t "pellets.count_hint" }}</p>
+
+<form method="post" action="{{ url .BasePath "pellets/counts" }}">
+  <div class="form-group">
+    <label for="bags">{{ t "pellets.bags_left" }}</label>
+    <input type="number" id="bags" name="bags" value="{{ .Bags }}" min="0" max="10000" step="1" inputmode="numeric" required autofocus>
+    {{ with .Errors.bags }}<span class="error">{{ . }}</span>{{ end }}
+  </div>
+  <div class="form-group">
+    <label for="day">{{ t "pellets.date" }}</label>
+    <input type="date" id="day" name="day" value="{{ .Day }}" max="{{ .Today }}" required>
+    {{ with .Errors.day }}<span class="error">{{ . }}</span>{{ end }}
+  </div>
+  <div class="form-group">
+    <label for="bag_kg">{{ t "pellets.bag_kg" }}</label>
+    <input type="text" id="bag_kg" name="bag_kg" value="{{ .BagKg }}" inputmode="decimal" required>
+    {{ with .Errors.bag_kg }}<span class="error">{{ . }}</span>{{ end }}
+  </div>
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">{{ t "save" }}</button>
+    <a href="{{ url .BasePath "pellets" }}" class="btn btn-secondary">{{ t "cancel" }}</a>
+  </div>
+</form>
+{{ end }}

@@ -1,0 +1,62 @@
+{{ define "content" }}
+<div class="page-header">
+  <h2>{{ .PageTitle }}</h2>
+</div>
+
+{{ if .DuplicateID }}
+<p class="notice notice-info" role="alert">{{ t "purchase.duplicate" }} <a href="{{ url .BasePath "entries" }}/{{ .DuplicateID }}">{{ t "purchase.duplicate_link" }}</a></p>
+{{ end }}
+
+<form method="post" action="{{ .Action }}" enctype="multipart/form-data">
+  {{ if .Nonce }}<input type="hidden" name="nonce" value="{{ .Nonce }}">{{ end }}
+  <div class="purchase-header">
+    <div class="form-group">
+      <label for="date">{{ t "pellets.delivered" }}</label>
+      <input type="date" id="date" name="date" value="{{ .Date }}" max="{{ .Today }}" required>
+      {{ with .Errors.date }}<span class="error">{{ . }}</span>{{ end }}
+    </div>
+    <div class="form-group">
+      <label for="bags">{{ t "pellets.bags" }}</label>
+      <input type="number" id="bags" name="bags" value="{{ .Bags }}" min="1" max="10000" step="1" inputmode="numeric" required>
+      {{ with .Errors.bags }}<span class="error">{{ . }}</span>{{ end }}
+    </div>
+    <div class="form-group">
+      <label for="bag_kg">{{ t "pellets.bag_kg" }}</label>
+      <input type="text" id="bag_kg" name="bag_kg" value="{{ .BagKg }}" inputmode="decimal" required>
+      {{ with .Errors.bag_kg }}<span class="error">{{ . }}</span>{{ end }}
+    </div>
+    <div class="form-group">
+      <label for="total">{{ t "purchase.total" }}</label>
+      <input type="text" id="total" name="total" value="{{ .Total }}" inputmode="decimal" required>
+      {{ with .Errors.total }}<span class="error">{{ . }}</span>{{ end }}
+    </div>
+    <div class="form-group">
+      <label for="supplier">{{ t "purchase.supplier" }}</label>
+      <input type="text" id="supplier" name="supplier" value="{{ .Supplier }}">
+    </div>
+    <div class="form-group">
+      <label for="brand">{{ t "pellets.brand" }}</label>
+      <input type="text" id="brand" name="brand" value="{{ .Brand }}">
+    </div>
+    <div class="form-group">
+      <label for="number">{{ t "purchase.number" }}</label>
+      <input type="text" id="number" name="number" value="{{ .Number }}">
+    </div>
+  </div>
+  <div class="form-group">
+    <label for="notes">{{ t "entry.notes" }}</label>
+    <textarea id="notes" name="notes">{{ .Notes }}</textarea>
+  </div>
+  {{ if not .IsEdit }}
+  <div class="form-group">
+    <label for="file">{{ t "pellets.invoice" }}</label>
+    <input type="file" id="file" name="file" accept="application/pdf,image/*">
+    {{ with .Errors.file }}<span class="error">{{ . }}</span>{{ end }}
+  </div>
+  {{ end }}
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">{{ t "save" }}</button>
+    <a href="{{ .Back }}" class="btn btn-secondary">{{ t "cancel" }}</a>
+  </div>
+</form>
+{{ end }}

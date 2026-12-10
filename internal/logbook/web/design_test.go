@@ -34,6 +34,7 @@ func TestNavMarksTheCurrentSection(t *testing.T) {
 		"/tasks/new":   "/tasks",
 		"/parts":       "/parts",
 		"/costs":       "/costs",
+		"/pellets":     "/pellets",
 		"/settings":    "/settings",
 	} {
 		m := currentNav.FindAllStringSubmatch(getPage(t, d, path), -1)
