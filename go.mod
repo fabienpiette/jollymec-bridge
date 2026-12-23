@@ -3,7 +3,11 @@ module github.com/fabienpiette/jollymec-bridge
 go 1.26.0
 
 require (
+	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/eclipse/paho.mqtt.golang v1.5.2
+	github.com/go-jose/go-jose/v4 v4.1.8
+	github.com/ledongthuc/pdf v0.0.0-20261125152515-e8918f005efa
+	golang.org/x/oauth2 v0.38.0
 	modernc.org/sqlite v1.64.0
 )
 
@@ -11,7 +15,6 @@ require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4 // indirect
-	github.com/ledongthuc/pdf v0.0.0-20261125152515-e8918f005efa // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect

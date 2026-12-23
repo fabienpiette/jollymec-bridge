@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fabienpiette/jollymec-bridge/internal/logbook/auth"
 	"github.com/fabienpiette/jollymec-bridge/internal/stove"
 )
 
@@ -27,6 +28,8 @@ type config struct {
 	gotifyToken string
 	basePath    string
 	tz          string
+	// oidc is nil when no login is configured.
+	oidc *auth.Settings
 }
 
 func env(k, def string) string {
@@ -122,6 +125,19 @@ func loadConfig() (config, error) {
 		if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return c, fmt.Errorf("GOTIFY_URL must not contain credentials, query parameters, or fragments")
 		}
+	}
+
+	// OIDC_*: a login, all or nothing.
+	set := auth.Settings{Issuer: os.Getenv("OIDC_ISSUER"), ClientID: os.Getenv("OIDC_CLIENT_ID"),
+		ClientSecret: os.Getenv("OIDC_CLIENT_SECRET"), RedirectURL: os.Getenv("OIDC_REDIRECT_URL"), BasePath: c.basePath}
+	if set.Issuer != "" || set.ClientID != "" || set.ClientSecret != "" || set.RedirectURL != "" {
+		if _, err := auth.New(set, nil, nil); err != nil {
+			return c, err
+		}
+		for _, s := range strings.FieldsFunc(os.Getenv("OIDC_ALLOWED_SUBS"), func(r rune) bool { return r == ',' || r == ' ' }) {
+			set.Allowed = append(set.Allowed, s)
+		}
+		c.oidc = &set
 	}
 
 	return c, nil

@@ -2,12 +2,14 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/url"
@@ -15,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fabienpiette/jollymec-bridge/internal/logbook/auth"
+	"github.com/fabienpiette/jollymec-bridge/internal/logbook/i18n"
 	"github.com/fabienpiette/jollymec-bridge/internal/logbook/store"
 	"github.com/fabienpiette/jollymec-bridge/internal/stove"
 )
@@ -39,11 +43,13 @@ type ReminderStatus struct {
 
 // Deps holds the web package's dependencies.
 type Deps struct {
-	Store              *store.Store
-	Lang               stove.Language
-	Loc                *time.Location
-	Currency           string
-	UserHeader         string
+	Store      *store.Store
+	Lang       stove.Language
+	Loc        *time.Location
+	Currency   string
+	UserHeader string
+	// Auth, when set, requires a login; UserHeader is then ignored.
+	Auth               *auth.OIDC
 	BasePath           string
 	Version            string
 	MaxUploadBytes     int64
@@ -60,6 +66,9 @@ type userKey struct{}
 
 // contextUser returns the user from the request context, or "".
 func contextUser(r *http.Request) string {
+	if u := auth.User(r.Context()); u != "" {
+		return u
+	}
 	if u, ok := r.Context().Value(userKey{}).(string); ok {
 		return u
 	}
@@ -278,8 +287,12 @@ func New(d Deps) http.Handler {
 		mux.ServeHTTP(w, r)
 	})
 
-	// User middleware
-	handler = userMiddleware(d.UserHeader, handler)
+	if d.Auth != nil {
+		// The login replaces the header: a client could forge it.
+		handler = d.Auth.Wrap(handler, loginPage(t, d), "/static/", "/healthz", "/manifest.webmanifest")
+	} else {
+		handler = userMiddleware(d.UserHeader, handler)
+	}
 
 	// Same-origin check middleware
 	handler = sameOriginMiddleware(handler)
@@ -415,3 +428,26 @@ var staticFS embed.FS
 
 //go:embed templates
 var templateFS embed.FS
+
+// loginPage renders the login page: alone, without the menu, whose links
+// would only lead back to it.
+func loginPage(t *templater, d Deps) auth.LoginFunc {
+	return func(w http.ResponseWriter, r *http.Request, status int, problem, denied, start string) {
+		securityHeaders(w)
+		data := struct {
+			templateData
+			Problem, Denied, Start string
+		}{templateData: newTemplateData(r, d), Denied: denied, Start: start}
+		if problem != "" {
+			data.Problem = i18n.T(d.Lang, "login."+problem)
+		}
+		var buf bytes.Buffer
+		if err := t.render(&buf, "login.html", data); err != nil {
+			renderFailure(w, err)
+			return
+		}
+		if err := writeHTML(w, status, &buf); err != nil {
+			slog.Warn("login page", "err", err)
+		}
+	}
+}

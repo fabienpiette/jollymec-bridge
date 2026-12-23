@@ -18,6 +18,8 @@ FROM scratch AS logbook
 LABEL org.opencontainers.image.source="https://github.com/fabienpiette/jollymec-bridge" \
       org.opencontainers.image.description="Maintenance logbook for Jolly Mec stoves, fed by jollymec-bridge" \
       org.opencontainers.image.licenses="MIT"
+# Root certificates, for the optional OIDC login over HTTPS.
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /jollymec-logbook /jollymec-logbook
 COPY --from=build --chown=65532:65532 /data /data
 USER 65532:65532

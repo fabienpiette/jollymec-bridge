@@ -374,6 +374,8 @@ type templateData struct {
 	// Section is the navigation entry the page belongs to (journal, parts,
 	// tasks, costs or settings), used to mark it as the current page.
 	Section string
+	// Auth reports that a login is required, so a logout is offered.
+	Auth bool
 	// Today is the local date (YYYY-MM-DD), the default and upper bound of
 	// date fields.
 	Today string
@@ -406,6 +408,7 @@ func newTemplateData(r *http.Request, d Deps) templateData {
 		Section:   sectionOf(r.URL.Path, d.BasePath),
 		CSRFToken: "", // Will be implemented if needed
 		Today:     time.Now().In(d.Loc).Format("2006-01-02"),
+		Auth:      d.Auth != nil,
 	}
 }
 

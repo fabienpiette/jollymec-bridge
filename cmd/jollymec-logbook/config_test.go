@@ -266,3 +266,30 @@ func TestLoadConfigMaxUploadMBRange(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadConfigOIDC(t *testing.T) {
+	base := map[string]string{"MODULE_ID": "2c3ae8123456", "MQTT_URL": "tcp://broker:1883"}
+	setEnv(t, base)
+	c, err := loadConfig()
+	if err != nil || c.oidc != nil {
+		t.Fatalf("login on without settings: %+v %v", c.oidc, err)
+	}
+	full := map[string]string{"OIDC_ISSUER": "https://id.test", "OIDC_CLIENT_ID": "c", "OIDC_CLIENT_SECRET": "s",
+		"OIDC_REDIRECT_URL": "https://poele.test/auth/oidc/callback", "OIDC_ALLOWED_SUBS": " a, b ,,c "}
+	for k, v := range full {
+		t.Setenv(k, v)
+	}
+	c, err = loadConfig()
+	if err != nil || c.oidc == nil || strings.Join(c.oidc.Allowed, "|") != "a|b|c" || c.oidc.BasePath != "/" {
+		t.Fatalf("%+v %v", c.oidc, err)
+	}
+	t.Setenv("OIDC_CLIENT_SECRET", "")
+	if _, err := loadConfig(); err == nil {
+		t.Error("half the OIDC settings accepted")
+	}
+	t.Setenv("OIDC_CLIENT_SECRET", "s")
+	t.Setenv("BASE_PATH", "/logbook")
+	if _, err := loadConfig(); err == nil {
+		t.Error("callback outside the base path accepted")
+	}
+}

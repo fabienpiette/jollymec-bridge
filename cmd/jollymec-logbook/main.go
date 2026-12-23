@@ -21,6 +21,7 @@ import (
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 
+	"github.com/fabienpiette/jollymec-bridge/internal/logbook/auth"
 	"github.com/fabienpiette/jollymec-bridge/internal/logbook/ingest"
 	"github.com/fabienpiette/jollymec-bridge/internal/logbook/reminders"
 	"github.com/fabienpiette/jollymec-bridge/internal/logbook/store"
@@ -219,7 +220,19 @@ func main() {
 
 	// --- HTTP server -----------------------------------------------------
 	// Build web handler
+	var login *auth.OIDC
+	if cfg.oidc != nil {
+		if login, err = auth.New(*cfg.oidc, s, time.Now); err != nil {
+			slog.Error("login settings", "err", err)
+			os.Exit(1)
+		}
+		if len(cfg.oidc.Allowed) == 0 {
+			slog.Warn("OIDC_ALLOWED_SUBS is empty: nobody can log in; the refusal page shows the id to add")
+		}
+		slog.Info("login required", "issuer", cfg.oidc.Issuer)
+	}
 	webHandler := web.New(web.Deps{
+		Auth:               login,
 		Store:              s,
 		Lang:               cfg.lang,
 		Loc:                time.Local,
