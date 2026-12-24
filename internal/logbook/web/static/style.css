@@ -107,6 +107,15 @@ body > * {
   font-size: var(--step--1);
 }
 
+.login {
+  max-width: 28rem;
+  padding-top: 2rem;
+}
+
+.login .btn {
+  margin-top: 1rem;
+}
+
 /* The phone bar has no room for Settings: it moves to the top. */
 .topbar-settings {
   display: none;

@@ -411,7 +411,7 @@ func TestMigrationFromV1KeepsInstallations(t *testing.T) {
 	}
 	defer s.Close()
 	ctx := context.Background()
-	if v, _, _ := s.GetKV(ctx, "schema_version"); v != "3" {
+	if v, _, _ := s.GetKV(ctx, "schema_version"); v != "4" {
 		t.Fatalf("schema_version = %q", v)
 	}
 	cur, err := s.CurrentInstallation(ctx, 1)

@@ -241,8 +241,22 @@ What it records:
 Pages: Journal (timeline with filters), Entries, Parts, Tasks, Costs, Settings,
 and a Backup download. The web UI follows `STOVE_LANGUAGE` (`en` or `fr`).
 
-There is **no login**. Keep it on the LAN or behind your reverse proxy. If your
-proxy authenticates users, it can pass the name in a header (default
+There is **no login** unless you set one up. Keep it on the LAN, use the
+built-in OpenID Connect login, or put it behind an authenticating proxy.
+
+**OpenID Connect login** (Pocket ID, Authelia, Keycloak, …). Create a
+confidential client in your provider with the callback
+`https://<host><BASE_PATH>auth/oidc/callback`, then set the four `OIDC_*`
+variables below. Only the user ids (`sub`) listed in `OIDC_ALLOWED_SUBS` get
+in: log in once, the refusal page shows your id, add it and restart. Sessions
+last 30 days and are stored in the database; removing an id locks it out at
+once. The user's name (`name`, else `preferred_username`, else `email`) is
+recorded as the author of manual changes, and `USER_HEADER` is ignored.
+`/healthz`, `/static/` and the web manifest stay open. The provider is
+contacted at the first login, so the logbook starts and records the stove's
+events even when it is down.
+
+**Authenticating proxy.** It can pass the user name in a header (default
 `Remote-User`) and the logbook records it as the author of manual changes
 (display only). Example with Caddy `forward_auth`:
 
@@ -296,6 +310,10 @@ docker run -d --name jollymec-logbook --restart unless-stopped \
 | `USER_HEADER` | `Remote-User` | header carrying the authenticated user name; empty disables it |
 | `MAX_UPLOAD_MB` | `20` | maximum size per uploaded file (1–200 MB) |
 | `GOTIFY_URL`, `GOTIFY_TOKEN` | – | optional Gotify server and application token for maintenance reminders and the low pellet stock alert (both set or both empty) |
+| `OIDC_ISSUER` | – | OpenID Connect provider URL; setting any `OIDC_*` requires a login |
+| `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | – | the logbook's client in the provider |
+| `OIDC_REDIRECT_URL` | – | `https://<host><BASE_PATH>auth/oidc/callback`, as registered in the provider |
+| `OIDC_ALLOWED_SUBS` | – | user ids allowed in, separated by commas; empty lets nobody in |
 | `BASE_PATH` | `/` | URL base path when served behind a reverse proxy under a prefix |
 
 The logbook reads the bridge's retained `jollymec/<id>/state` and

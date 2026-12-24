@@ -3,6 +3,16 @@
     <h2>{{ t "nav.settings" }}</h2>
   </div>
 
+  {{ if .Auth }}
+  <section class="panel">
+    <h3>{{ t "settings.account" }}</h3>
+    <p>{{ if .User }}{{ t "settings.logged_in" .User }}{{ else }}{{ t "settings.logged_in_anonymous" }}{{ end }}</p>
+    <form method="POST" action="{{ url .BasePath "logout" }}" class="form-inline">
+      <button type="submit" class="btn btn-secondary">{{ t "settings.logout" }}</button>
+    </form>
+  </section>
+  {{ end }}
+
   <section class="panel">
     <h3>{{ t "settings.connection" }}</h3>
     <dl class="settings-list">

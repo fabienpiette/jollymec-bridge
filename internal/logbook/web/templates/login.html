@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="{{ if eq .Lang "fr" }}fr{{ else }}en{{ end }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#23272B">
+  <title>{{ t "login.title" }} · {{ t "app.name" }}</title>
+  <link rel="stylesheet" href="{{ url .BasePath "static/style.css" }}">
+  <link rel="icon" href="{{ url .BasePath "static/icon.svg" }}" type="image/svg+xml">
+</head>
+<body>
+  <header class="topbar">
+    <span class="brand">{{ t "app.name" }}</span>
+  </header>
+  <main class="login">
+    <h2>{{ t "login.title" }}</h2>
+    {{ with .Problem }}<p class="notice notice-warn" role="alert">{{ . }}</p>{{ end }}
+    {{ with .Denied }}
+    <div class="notice notice-warn" role="alert">
+      <p>{{ t "login.denied" }}</p>
+      <p>{{ t "login.denied_hint" }}</p>
+      <p><code>{{ . }}</code></p>
+    </div>
+    {{ end }}
+    <a class="btn btn-primary" href="{{ .Start }}">{{ t "login.button" }}</a>
+  </main>
+</body>
+</html>
